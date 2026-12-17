@@ -1,6 +1,6 @@
 import React from 'react'
 
-const CareerAdviserCard = ({ adviser_name, adviser_description, adviser_skills, adviser_pic, profile }) => {
+const CareerAdviserCard = ({ adviser_name, adviser_pic, profile }) => {
     return (
         <div className="w-full max-w-sm bg-white border border-gray-200 rounded-lg shadow-sm dark:bg-gray-800 dark:border-gray-700 p-4 m-auto mt-10">
         

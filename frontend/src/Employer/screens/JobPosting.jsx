@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import axios from "axios";
+import { jwtDecode } from "jwt-decode";
 import { toast, ToastContainer } from "react-toastify";
 import { END_POINTS } from "../../assets/END_POINTS";
 import AdminHeader from "../../layouts/EmployerHeader";
@@ -14,22 +15,41 @@ const INITIAL_STATE = {
   job_description: "",
 };
 
-const JobPosting = ({ userId }) => {
+const JobPosting = ({ token, userId: providedUserId }) => {
   const [createJob, setCreateJob] = useState(INITIAL_STATE);
   const [isLoading, setIsLoading] = useState(false);
-  const BASE_URL = import.meta.env.BASE_URL;
+  const BASE_URL = import.meta.env.VITE_BASE_URL;
+  const activeToken = token || localStorage.getItem("token");
+  let userId = providedUserId;
+
+  if (!userId && activeToken) {
+    try {
+      userId = jwtDecode(activeToken).userid;
+    } catch (decodeError) {
+      console.error("Could not read the employer ID from the session:", decodeError);
+    }
+  }
 
   const addJobOpportunityHandler = async () => {
     if (Object.values(createJob).some((value) => !value.trim())) {
       toast.warn("Please fill out all fields.");
       return;
     }
+    if (!userId) {
+      toast.error("Could not identify your employer account. Please sign in again.");
+      return;
+    }
 
     setIsLoading(true);
     try {
       const response = await axios.post(
-        `${BASE_URL}/${END_POINTS.CREATE_JOB}/${userId}`,
-        createJob
+        `${BASE_URL}/${END_POINTS.CREATE_JOB}/${encodeURIComponent(userId)}`,
+        createJob,
+        {
+          headers: activeToken
+            ? { Authorization: `Bearer ${activeToken}` }
+            : {},
+        }
       );
 
       if (response.status === 200) {

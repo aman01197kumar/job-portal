@@ -1,6 +1,21 @@
 import { JobPost } from "../models/jobPost.schema.js";
 import mongoose from "mongoose";
 import { APPLIEDJOBS } from "../models/appliedJobs.schema.js";
+import { UserProfile } from "../models/userProfile.schema.js";
+import { createNotification, notifyJobPosting } from "../utils/notificationService.js";
+import {
+  closeRejectedApplicationConversation,
+  getOrCreateConversation,
+} from "../utils/messagingService.js";
+
+const APPLICATION_STATUSES = [
+  "Applied",
+  "Viewed",
+  "Shortlisted",
+  "Interview",
+  "Offer",
+  "Rejected",
+];
 
 export const createJobPost = async (req, res) => {
   try {
@@ -31,6 +46,11 @@ export const createJobPost = async (req, res) => {
 
     await newJob.save()
 
+    try {
+      await notifyJobPosting(newJob);
+    } catch (notificationError) {
+      console.error("Failed to notify users about new job:", notificationError);
+    }
 
     return res.status(200).json({ success: true, message: 'new job generated', newJob })
   } catch (error) {
@@ -43,15 +63,15 @@ export const createJobPost = async (req, res) => {
 // Get all Job Posts
 export const getAllJobPosts = async (req, res) => {
   try {
-    const { userid } = req.user;
+    const userId = req.user.userid;
 
     // Validate userId
-    if (!userid || !mongoose.Types.ObjectId.isValid(userid)) {
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({ message: "Invalid or missing userid" });
     }
 
     // Get all jobIds user has applied to
-    const appliedJobIds = await APPLIEDJOBS.find({ userid }).distinct("jobId");
+    const appliedJobIds = await APPLIEDJOBS.find({ userId }).distinct("jobId");
 
     let filteredJobs;
 
@@ -96,6 +116,24 @@ export const getJobsEmployerPanel = async (req, res) => {
     return res.status(500).json({ message: err.message, success: false })
   }
 }
+
+export const getMyEmployerJobs = async (req, res) => {
+  try {
+    const jobs = await JobPost.find({ userId: req.user.userid })
+      .sort({ createdAt: -1 })
+      .lean();
+    const data = await Promise.all(
+      jobs.map(async (job) => ({
+        ...job,
+        applicationsCount: await APPLIEDJOBS.countDocuments({ jobId: job._id }),
+      }))
+    );
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("Could not load employer jobs:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
 
 // Get Job Applications by a candidate
 export const getAppliedJobsByCandidate = async (req, res) => {
@@ -149,14 +187,29 @@ export const getAppliedJobsByCandidate = async (req, res) => {
 // }
 export const sentJobApplicationController = async (req, res) => {
   try {
-    const { userid } = req.user;
-    const { jobId, organisation_name, job_profile, ctc, job_location, job_type, description } = req.body;
+    const userId = req.user?.userid;
+    const {
+      jobId,
+      organisation_name,
+      job_profile,
+      ctc,
+      job_location,
+      job_type,
+      description,
+    } = req.body ?? {};
 
     // 🧩 Validate userId
-    if (!userid || !mongoose.Types.ObjectId.isValid(userid)) {
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized. Please login again.",
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid or missing userId. Please login again.",
+        message: "Invalid userId. Please login again.",
       });
     }
 
@@ -196,9 +249,25 @@ export const sentJobApplicationController = async (req, res) => {
       job_location: job_location || jobExists.job_location,
       job_type: job_type || jobExists.job_type,
       description: description || jobExists.job_description,
+      applicationStatus: "Applied",
+      statusHistory: [{ status: "Applied", changedAt: new Date(), changedBy: userId }],
     });
 
     await newApplication.save();
+
+    try {
+      await createNotification({
+        userId: jobExists.userId,
+        actorId: userId,
+        type: "job_application",
+        title: "New job application",
+        body: `A candidate applied for ${jobExists.job_profile}`,
+        entityId: newApplication._id,
+        metadata: { jobId: jobExists._id, applicationId: newApplication._id },
+      });
+    } catch (notificationError) {
+      console.error("Failed to notify employer about job application:", notificationError);
+    }
 
     return res.status(201).json({
       success: true,
@@ -215,6 +284,315 @@ export const sentJobApplicationController = async (req, res) => {
   }
 };
 
+export const getMyJobApplications = async (req, res) => {
+  try {
+    const applications = await APPLIEDJOBS.find({ userId: req.user.userid })
+      .sort({ appliedOn: -1 })
+      .lean();
+    return res.status(200).json({ success: true, data: applications });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getEmployerJobApplications = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+      return res.status(400).json({ success: false, message: "Invalid job ID" });
+    }
+
+    const job = await JobPost.findOne({ _id: jobId, userId: req.user.userid }).lean();
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found" });
+    }
+
+    const applications = await APPLIEDJOBS.find({ jobId })
+      .populate("userId", "full_name email")
+      .sort({ appliedOn: -1 })
+      .lean();
+    const candidateIds = applications
+      .map((application) => application.userId?._id)
+      .filter(Boolean);
+    const profiles = await UserProfile.find({ userId: { $in: candidateIds } })
+      .select("userId bio location jobTitle resume")
+      .lean();
+    const profileByUserId = new Map(
+      profiles.map((profile) => [String(profile.userId), profile])
+    );
+
+    const data = applications.map((application) => {
+      const candidate = application.userId;
+      const profile = profileByUserId.get(String(candidate?._id));
+      return {
+        ...application,
+        applicationStatus: application.applicationStatus || "Applied",
+        statusHistory:
+          application.statusHistory?.length
+            ? application.statusHistory
+            : [{ status: "Applied", changedAt: application.appliedOn }],
+        candidate: candidate
+          ? {
+              _id: candidate._id,
+              full_name: candidate.full_name,
+              email: candidate.email,
+              bio: profile?.bio || "",
+              location: profile?.location || "",
+              jobTitle: profile?.jobTitle || "",
+            }
+          : null,
+        resumeAvailable: Boolean(profile?.resume),
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      job: {
+        _id: job._id,
+        job_profile: job.job_profile,
+        organisation_name: job.organisation_name,
+      },
+      data,
+    });
+  } catch (error) {
+    console.error("Could not load employer job applications:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const getEmployerApplication = async (applicationId, employerId) => {
+  if (!mongoose.Types.ObjectId.isValid(applicationId)) {
+    return { error: { status: 400, message: "Invalid application ID" } };
+  }
+
+  const application = await APPLIEDJOBS.findById(applicationId);
+  if (!application) {
+    return { error: { status: 404, message: "Application not found" } };
+  }
+
+  const job = await JobPost.findOne({
+    _id: application.jobId,
+    userId: employerId,
+  });
+  if (!job) {
+    return { error: { status: 404, message: "Application not found" } };
+  }
+
+  return { application, job };
+};
+
+export const markEmployerApplicationViewed = async (req, res) => {
+  try {
+    const result = await getEmployerApplication(
+      req.params.applicationId,
+      req.user.userid
+    );
+    if (result.error) {
+      return res
+        .status(result.error.status)
+        .json({ success: false, message: result.error.message });
+    }
+
+    let { application } = result;
+    const { job } = result;
+    const firstView = await APPLIEDJOBS.findOneAndUpdate(
+      { _id: application._id, applicationViewedAt: null },
+      { $set: { applicationViewedAt: new Date() } },
+      { new: true }
+    );
+    if (firstView) {
+      application = firstView;
+      if (!application.applicationStatus || application.applicationStatus === "Applied") {
+        const statusUpdate = await APPLIEDJOBS.findOneAndUpdate(
+          {
+            _id: application._id,
+            applicationStatus: { $in: ["Applied", null] },
+          },
+          {
+            $set: { applicationStatus: "Viewed" },
+            $push: {
+              statusHistory: {
+                status: "Viewed",
+                changedAt: application.applicationViewedAt,
+                changedBy: req.user.userid,
+              },
+            },
+          },
+          { new: true }
+        );
+        if (statusUpdate) application = statusUpdate;
+      }
+
+      try {
+        await createNotification({
+          userId: application.userId,
+          actorId: req.user.userid,
+          type: "job_application",
+          title: "Application viewed",
+          body: `${job.organisation_name} viewed your application`,
+          entityId: application._id,
+        });
+      } catch (notificationError) {
+        console.error("Failed to notify candidate about application view:", notificationError);
+      }
+    } else {
+      application = await APPLIEDJOBS.findById(application._id);
+    }
+
+    const candidate = await UserProfile.findOne({ userId: application.userId })
+      .select("resume")
+      .lean();
+    return res.status(200).json({
+      success: true,
+      data: {
+        ...application.toObject(),
+        resumeAvailable: Boolean(candidate?.resume),
+      },
+    });
+  } catch (error) {
+    console.error("Could not record application view:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getApplicantResume = async (req, res) => {
+  try {
+    const result = await getEmployerApplication(
+      req.params.applicationId,
+      req.user.userid
+    );
+    if (result.error) {
+      return res
+        .status(result.error.status)
+        .json({ success: false, message: result.error.message });
+    }
+
+    let { application } = result;
+    const { job } = result;
+    const profile = await UserProfile.findOne({ userId: application.userId });
+    if (!profile?.resume) {
+      return res.status(404).json({ success: false, message: "Candidate has not uploaded a resume" });
+    }
+
+    const firstView = await APPLIEDJOBS.findOneAndUpdate(
+      { _id: application._id, resumeViewedAt: null },
+      { $set: { resumeViewedAt: new Date() } },
+      { new: true }
+    );
+    if (firstView) {
+      application = firstView;
+      try {
+        await createNotification({
+          userId: application.userId,
+          actorId: req.user.userid,
+          type: "job_application",
+          title: "Resume viewed",
+          body: `${job.organisation_name} viewed your resume`,
+          entityId: application._id,
+        });
+      } catch (notificationError) {
+        console.error("Failed to notify candidate about resume view:", notificationError);
+      }
+    } else {
+      application = await APPLIEDJOBS.findById(application._id);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: { resumeUrl: profile.resume, viewedAt: application.resumeViewedAt },
+    });
+  } catch (error) {
+    console.error("Could not record resume view:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const updateJobApplicationStatus = async (req, res) => {
+  try {
+    const status = req.body?.status;
+    if (!APPLICATION_STATUSES.includes(status) || status === "Applied") {
+      return res.status(400).json({
+        success: false,
+        message: "Choose a valid application status.",
+      });
+    }
+
+    const result = await getEmployerApplication(
+      req.params.applicationId,
+      req.user.userid
+    );
+    if (result.error) {
+      return res
+        .status(result.error.status)
+        .json({ success: false, message: result.error.message });
+    }
+
+    const { application, job } = result;
+    if (
+      application.applicationStatus === "Rejected" &&
+      status !== "Rejected"
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "A rejected application cannot be reopened.",
+      });
+    }
+
+    if (status === "Rejected" && application.applicationStatus !== "Rejected") {
+      await getOrCreateConversation(
+        req.user.userid,
+        application.userId,
+        {
+          jobId: job._id,
+          jobTitle: application.job_profile || job.job_profile,
+          companyName: job.organisation_name,
+        },
+        true
+      );
+    }
+
+    if (application.applicationStatus !== status) {
+      const changedAt = new Date();
+      application.applicationStatus = status;
+      application.statusHistory.push({
+        status,
+        changedAt,
+        changedBy: req.user.userid,
+      });
+      await application.save();
+
+      try {
+        await createNotification({
+          userId: application.userId,
+          actorId: req.user.userid,
+          type: "job_application",
+          title: "Application status updated",
+          body: `${job.organisation_name} updated your application status to ${status}`,
+          entityId: application._id,
+        });
+      } catch (notificationError) {
+        console.error("Failed to notify candidate about application status:", notificationError);
+      }
+    }
+
+    if (status === "Rejected") {
+      await closeRejectedApplicationConversation({
+        employerId: req.user.userid,
+        candidateId: application.userId,
+        jobId: job._id,
+        applicationId: application._id,
+        jobTitle: application.job_profile || job.job_profile,
+        companyName: job.organisation_name,
+      });
+    }
+
+    return res.status(200).json({ success: true, data: application });
+  } catch (error) {
+    console.error("Could not update application status:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 
 
 
@@ -226,10 +604,8 @@ export const getSentJobApplication = async (req, res) => {
   }
 
   try {
-    const userApplications = await APPLIEDJOBS.findOne({ userId });
-
-
-    if (!userApplications || userApplications.sentApplications.length === 0) {
+    const userApplications = await APPLIEDJOBS.find({ userId }).lean();
+    if (!userApplications.length) {
       return res.status(200).json({
         success: true,
         status: 200,

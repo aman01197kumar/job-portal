@@ -1,7 +1,8 @@
-import React, { useRef, useState, useCallback } from "react";
+import React, { useRef, useState, useCallback, useEffect } from "react";
 import { Camera, X } from "lucide-react";
 import ReactCrop, { centerCrop, makeAspectCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
+import { firstCharacters } from "../../../utilities/custom_modules/firstCharacter";
 
 function centerAspectCrop(mediaWidth, mediaHeight, aspect) {
   return centerCrop(
@@ -11,7 +12,7 @@ function centerAspectCrop(mediaWidth, mediaHeight, aspect) {
   );
 }
 
-const ImageUpload = ({ currentImage, onImageSelect }) => {
+const ImageUpload = ({ currentImage, fallbackText, onImageSelect }) => {
   const fileInputRef = useRef(null);
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
@@ -22,6 +23,12 @@ const ImageUpload = ({ currentImage, onImageSelect }) => {
   const [crop, setCrop] = useState();
   const [completedCrop, setCompletedCrop] = useState();
   const [showCrop, setShowCrop] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setPreview(currentImage || null);
+    setImageFailed(false);
+  }, [currentImage]);
 
   const handleFileSelect = (e) => {
     e.preventDefault();
@@ -72,6 +79,7 @@ const ImageUpload = ({ currentImage, onImageSelect }) => {
 
     const base64Image = canvas.toDataURL("image/jpeg");
     setPreview(base64Image);
+    setImageFailed(false);
     setShowCrop(false);
 
     canvas.toBlob((blob) => {
@@ -83,9 +91,9 @@ const ImageUpload = ({ currentImage, onImageSelect }) => {
     }, "image/jpeg");
   }, [completedCrop, onImageSelect]);
 
-  const handleRemove = (e) => {
-    e.preventDefault();
+  const handleRemove = () => {
     setPreview(null);
+    setImageFailed(false);
     if (onImageSelect) onImageSelect(null, null);
   };
 
@@ -96,11 +104,21 @@ const ImageUpload = ({ currentImage, onImageSelect }) => {
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
       >
-        <img
-          src={preview || "/default-avatar.png"}
-          alt="Profile"
-          className="w-full h-full rounded-full object-cover border border-gray-300"
-        />
+        {preview && !imageFailed ? (
+          <img
+            src={preview}
+            alt="Profile"
+            onError={() => setImageFailed(true)}
+            className="w-full h-full rounded-full object-cover border border-gray-300"
+          />
+        ) : (
+          <div
+            aria-label={fallbackText ? `${fallbackText} initials` : "Profile initials"}
+            className="w-full h-full rounded-full border border-gray-300 bg-blue-200 flex items-center justify-center text-3xl font-semibold text-white"
+          >
+            {firstCharacters(fallbackText)}
+          </div>
+        )}
 
         <input
           type="file"
@@ -114,8 +132,7 @@ const ImageUpload = ({ currentImage, onImageSelect }) => {
           <div className="absolute inset-0 bg-black/70 rounded-full flex items-center justify-center gap-4 transition-all">
             <button
               type="button"
-              onClick={(e) => {
-                // e.preventDefault();
+              onClick={() => {
                 fileInputRef.current.click();
               }}
               className="flex items-center gap-1 text-white text-2xl rounded-full shadow cursor-pointer hover:bg-white/80 hover:p-2 transition-all"

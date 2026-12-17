@@ -2,21 +2,20 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
+  CheckCircle2,
   Eye,
   IndianRupee,
 } from "lucide-react";
 import { JobSeekerHeader } from "../../layouts/JobSeekerHeader";
-import { useEffect, useState } from "react";
-import axios from "axios";
-import { END_POINTS } from "../../assets/END_POINTS";
+import { useCallback, useEffect, useState } from "react";
 import Loader from "../../utilities/components/Loader";
 import { useDispatch } from "react-redux";
 import { addJobDescription } from "../../redux/jobDescription";
 import { useNavigate } from "react-router-dom";
 import {
-  setAppliedJobsCount,
   setSentApplicationsIds,
 } from "../../redux/sentApplications";
+import { getMyJobApplications } from "../../services/api";
 
 const NoJobsFound = () => {
   return (
@@ -28,45 +27,64 @@ const NoJobsFound = () => {
     </div>
   );
 };
-const ApplicationSent = ({ userid }) => {
+const ApplicationSent = () => {
   const [appliedJobs, setAppliedJobs] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const BASE_URL = import.meta.env.VITE_BASE_URL;
-  const fetchAppliedJobs = async () => {
+  const token = localStorage.getItem("token");
+  const fetchAppliedJobs = useCallback(async () => {
     try {
       setIsLoading(true);
+      setError("");
+      const response = await getMyJobApplications(token);
+      const applications = response?.data?.data || [];
+      setAppliedJobs(applications);
 
-      const response = await axios.get(
-        `${BASE_URL}/${END_POINTS.APPLIED_JOBS}/${userid}`
-      );
-      setAppliedJobs(response?.data?.data)
-
-      const applicationIds = response?.data?.data?.map((app) => app._id);
+      const applicationIds = applications
+        .map((app) => {
+          const jobId = app.jobId ?? app.job?._id ?? app._id;
+          return typeof jobId === "object" ? jobId?._id : jobId;
+        })
+        .filter(Boolean)
+        .map(String);
       dispatch(setSentApplicationsIds(applicationIds));
     } catch (err) {
-      console.log(err);
+      setError(
+        err.response?.data?.message || "Could not load your applications."
+      );
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [dispatch, token]);
 
   useEffect(() => {
     fetchAppliedJobs();
     document.title = "Oppmore | Sent Applications";
-  }, []);
+  }, [fetchAppliedJobs]);
 
   const viewDetailsHandler = (application) => {
-    dispatch(addJobDescription(application));
-    navigate(`/job-details/${application?._id}`);
+    const jobId =
+      typeof application.jobId === "object"
+        ? application.jobId?._id
+        : application.jobId || application._id;
+    dispatch(addJobDescription({ ...application, _id: jobId }));
+    navigate(`/job-details/${jobId}`);
   };
+
+  const formatStatusTime = (date) =>
+    date ? new Date(date).toLocaleString() : "—";
   
   return (
     <>
       <JobSeekerHeader />
       {isLoading ? (
         <Loader width={10} height={10} />
+      ) : error ? (
+        <p role="alert" className="mx-auto mt-8 max-w-4xl rounded-lg bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </p>
       ) : appliedJobs.length === 0 ? (
         <NoJobsFound />
       ) : (
@@ -103,27 +121,45 @@ const ApplicationSent = ({ userid }) => {
                       {new Date(application?.appliedOn).toLocaleDateString()}
                     </p>
                   )}
+                  <p className="mt-2 text-sm font-medium text-blue-700">
+                    Current status: {application.applicationStatus || "Applied"}
+                  </p>
                 </div>
-
-                {/* Right: Status */}
-                {/* <div className="mt-2 md:mt-0">
-                                <span
-                                className={`inline-block px-3 py-1 rounded-full text-sm font-medium text-white ${app.statusColor || "bg-gray-400"}`}
-                                >
-                                {app.status}
-                                </span>
-                                </div> */}
               </div>
-              <div
-                href={`${window.location.origin}/job-details/${application?._id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-200 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-300 mt-3"
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <h3 className="text-sm font-semibold text-slate-800">
+                  Application status history
+                </h3>
+                <ol className="mt-3 space-y-3">
+                  {(application.statusHistory?.length
+                    ? application.statusHistory
+                    : [{
+                        status: application.applicationStatus || "Applied",
+                        changedAt: application.appliedOn,
+                      }]
+                  ).map((event, index) => (
+                    <li key={`${event.status}-${event.changedAt || index}`} className="flex items-start gap-3">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                      <div>
+                        <p className="text-sm font-medium text-slate-800">
+                          {event.status}
+                        </p>
+                        <time className="text-xs text-slate-500">
+                          {formatStatusTime(event.changedAt)}
+                        </time>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <button
+                type="button"
+                className="mt-4 flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-300"
                 onClick={() => viewDetailsHandler(application)}
               >
                 <Eye size={16} />
                 View Details
-              </div>
+              </button>
             </div>
           ))}
         </div>

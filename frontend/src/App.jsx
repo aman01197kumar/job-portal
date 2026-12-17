@@ -3,6 +3,8 @@ import DashboardAccess from "./dashboards/DashboardAccess";
 import JobPosting from "./Employer/screens/JobPosting";
 import ViewJobDescription from "./User/screens/ViewJobDescription";
 import JobPosted from "./Employer/screens/JobPosted";
+import AboutEmployer from "./Employer/screens/AboutEmployer";
+import JobApplicants from "./Employer/screens/JobApplicants";
 import { ProfilePage } from "./screens/Profile";
 import ApplicationSent from "./User/screens/ApplicationSent";
 import CareerAdvice from "./utilities/components/CareerAdvice";
@@ -14,6 +16,8 @@ import Signup from "./auth/Signup";
 import UserLogin from "./auth/UserLogin";
 import JobSeekerForm from "./forms/JobSeekerForm";
 import { useSelector } from "react-redux";
+import MessagesPage from "./screens/MessagesPage";
+import NotificationsPage from "./screens/NotificationsPage";
 
 const App = () => {
   const { user_token } = useSelector(state => state.userInfo);
@@ -51,24 +55,38 @@ const App = () => {
         <Route element={<ProtectedRoute />}>
 
           <Route path="/dashboard" element={<DashboardAccess token={token} />} />
+          <Route path="/messages" element={<MessagesPage token={token} />} />
+          <Route path="/notifications" element={<NotificationsPage token={token} />} />
           <Route path="/career-advice" element={<CareerAdvice />} />
           <Route path="/feature-selection" element={<FeatureSelection />} />
           <Route path="/jobseeker" element={<JobSeekerForm />} />
-          <Route path="/user-profile/:username" element={<ProfilePage />} />
+          <Route path="/user-profile/:username" element={<ProfilePage token={token} />} />
 
           {/* Admin Only */}
           <Route element={<AdminProtectedRoute />}>
-            <Route path="/admin/job-posting" element={<JobPosting />} />
-            <Route path="/recruiter/dashboard" element={<JobPosted />} />
+            <Route path="/admin/job-posting" element={<JobPosting token={token} />} />
+            <Route path="/admin/job-posted" element={<JobPosted token={token} />} />
+            <Route
+              path="/admin/job-applicants"
+              element={<JobApplicants token={token} />}
+            />
+            <Route
+              path="/admin/job-posted/:jobId/applicants"
+              element={<JobApplicants token={token} />}
+            />
+            <Route path="/admin/stats" element={<JobPosted token={token} />} />
+            <Route path="/recruiter/dashboard" element={<JobPosted token={token} />} />
+            <Route path="/about-employer" element={<AboutEmployer token={token} />} />
           </Route>
 
           {/* Job Seeker Only */}
           <Route element={<JobSeekerProtectedRoute />}>
             <Route path="/application-sent" element={<ApplicationSent />} />
-            <Route path="/job-details/:id" element={<ViewJobDescription />} />
+            <Route path="/job-details/:id" element={<ViewJobDescription token={token} />} />
           </Route>
 
         </Route>
+        <Route path="*" element={<Navigate to={token ? "/dashboard" : "/login"} replace />} />
 
       </Routes>
     </BrowserRouter>

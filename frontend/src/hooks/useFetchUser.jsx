@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 const useFetchUser = ({ token, END_POINT }) => {
     const [data, setData] = useState(null)
@@ -9,7 +9,7 @@ const useFetchUser = ({ token, END_POINT }) => {
     const BASE_URL = import.meta.env.VITE_BASE_URL;
 
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         if (!token) return;
 
         setLoading(true)
@@ -20,7 +20,7 @@ const useFetchUser = ({ token, END_POINT }) => {
                 headers: {
                     Authorization: `Bearer ${token}`,
                     "content-type": "application/json",
-                }
+                },
             })
             setData(response?.data)
         } catch (err) {
@@ -29,12 +29,11 @@ const useFetchUser = ({ token, END_POINT }) => {
         } finally {
             setLoading(false)
         }
-    }
+    }, [BASE_URL, END_POINT, token])
 
     useEffect(() => {
-        if(token&&END_POINT)
-        fetchData()
-    }, [token, END_POINT])
+        if(token && END_POINT) fetchData()
+    }, [END_POINT, fetchData, token])
 
     return { data, loading, error }
 }

@@ -8,6 +8,10 @@ import path from "path";
 import { fileURLToPath } from "url"; // ✅ Needed for __dirname
 import { dirname } from "path"; // ✅
 import { connectDB } from "./lib.js";
+import { createServer } from "http";
+import { messageRouter } from "./routes/message.route.js";
+import { notificationRouter } from "./routes/notification.route.js";
+import { initializeSocket } from "./utils/socket.js";
 
 dotenv.config();
 const app = express();
@@ -37,7 +41,11 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use(router);
 app.use(user_router);
 app.use("/status", statusRouter);
+app.use("/api/messages", messageRouter);
+app.use("/api/notifications", notificationRouter);
 // app.use("/auth", googleRoutes);
 
 // ✅ Start server
-app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+const httpServer = createServer(app);
+initializeSocket(httpServer);
+httpServer.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));

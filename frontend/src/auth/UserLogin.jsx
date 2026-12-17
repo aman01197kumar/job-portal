@@ -178,7 +178,7 @@ const UserLogin = () => {
               Don’t have an account?{" "}
               <span
                 className="text-blue-600 cursor-pointer font-medium"
-                onClick={() => navigate("signup")}
+                onClick={() => navigate("/signup")}
               >
                 Create Account
               </span>

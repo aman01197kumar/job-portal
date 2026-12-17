@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Edit3,
   MapPin,
@@ -18,8 +18,8 @@ import { JobSeekerHeader } from "../layouts/JobSeekerHeader";
 import { EditProfileModal } from "../User/screens/UserProfile/EditProfileModal";
 import axios from "axios";
 import { END_POINTS } from "../assets/END_POINTS";
-import { useDispatch, useSelector } from "react-redux";
-import { addProfileImage } from "../redux/userInfo";
+import { useDispatch } from "react-redux";
+import { addProfileImage, addUsername } from "../redux/userInfo";
 import Loader from "../utilities/components/Loader";
 import { firstCharacters } from "../utilities/custom_modules/firstCharacter";
 
@@ -27,15 +27,15 @@ export const ProfilePage = ({ token, userId }) => {
   const [user, setUser] = useState(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [profileImageFailed, setProfileImageFailed] = useState(false);
 
   const BASE_URL = import.meta.env.VITE_BASE_URL;
 
   const dispatch = useDispatch();
-  const { username } = useSelector(state => state.userInfo)
-
-
   // Fetch user data
-  const fetchUserData = async () => {
+  const fetchUserData = useCallback(async () => {
+    console.log("Fetching user data with token:", END_POINTS.GET_USER_PROFILE);
     try {
       setLoading(true);
       const response = await axios.get(
@@ -47,31 +47,38 @@ export const ProfilePage = ({ token, userId }) => {
           },
         }
       );
+      console.log("Profile response:", response.data);
 
-      if (response?.data?.data) {
-        setUser(response?.data?.data);
-        dispatch(addProfileImage(response?.data?.data?.profile_img));
+      const profile =
+        response?.data?.data?.user ??
+        response?.data?.user ??
+        response?.data?.data ??
+        response?.data;
+
+      if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+        throw new Error("Profile response did not contain user data.");
       }
 
-      else {
-        setUser({
-          username: username
-        })
-      }
-
-
-
-      setLoading(false);
+      setUser(profile);
+      setProfileError("");
+      dispatch(addProfileImage(profile.profile_img || ""));
+      if (profile.username) dispatch(addUsername(profile.username));
     } catch (err) {
       console.error("Error fetching user profile:", err);
+      setUser(null);
+      setProfileError("Unable to load your profile. Please try again.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [BASE_URL, dispatch, token]);
 
   useEffect(() => {
     if (token) fetchUserData();
-  }, [token]);
+  }, [fetchUserData, token]);
+
+  useEffect(() => {
+    setProfileImageFailed(false);
+  }, [user?.profile_img]);
 
   const getAvailabilityColor = (status) => {
     switch (status) {
@@ -99,6 +106,13 @@ export const ProfilePage = ({ token, userId }) => {
     }
   };
 
+  const displayName = user?.username || user?.fullName || "";
+  const profileImageUrl = user?.profile_img
+    ? /^https?:\/\//i.test(user.profile_img)
+      ? user.profile_img
+      : `${BASE_URL}/${user.profile_img}`
+    : "";
+
   return (
     <>
       {loading ? (
@@ -108,6 +122,11 @@ export const ProfilePage = ({ token, userId }) => {
       ) : (
         <>
           <JobSeekerHeader />
+          {profileError && (
+            <p role="alert" className="mx-auto mt-8 max-w-4xl px-6 text-center text-red-600">
+              {profileError}
+            </p>
+          )}
           <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50">
             <div className="max-w-4xl mx-auto p-6">
               {/* Header Card */}
@@ -116,15 +135,16 @@ export const ProfilePage = ({ token, userId }) => {
                 <div className="relative px-8 pb-8">
                   <div className="flex flex-col md:flex-row items-start md:items-end -mt-16 mb-6">
                     <div className="relative mb-4 md:mb-0">
-                      {user?.profile_img ? (
+                      {profileImageUrl && !profileImageFailed ? (
                         <img
-                          src={`${BASE_URL}/${user?.profile_img}`}
+                          src={profileImageUrl}
                           alt="Profile"
+                          onError={() => setProfileImageFailed(true)}
                           className="h-32 w-32 rounded-full object-cover"
                         />
                       ) : (
                         <div className="w-32 h-32 flex items-center justify-center font-semi-bold text-white text-5xl rounded-full bg-blue-200 ">
-                          {firstCharacters(user?.username)}
+                          {firstCharacters(displayName)}
                         </div>
                       )}{" "}
                       <div
@@ -138,7 +158,7 @@ export const ProfilePage = ({ token, userId }) => {
                       <div className="flex flex-col md:flex-row md:items-center md:justify-between">
                         <div>
                           <p className="text-xl text-gray-600 mb-2">
-                            @{user?.username}
+                            @{displayName}
                           </p>
                           <div className="flex items-center text-sm text-gray-500 mb-2">
                             <div
@@ -308,11 +328,11 @@ export const ProfilePage = ({ token, userId }) => {
                           </a>
                         </div>
                       )}
-                      {user?.linkedin && (
+                      {(user?.linkedIn || user?.linkedin) && (
                         <div className="flex items-center">
                           <Linkedin size={16} className="text-gray-500 mr-3" />
                           <a
-                            href={`https://linkedin.com/in/${user.linkedin}`}
+                            href={`https://linkedin.com/in/${user.linkedIn || user.linkedin}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-500 hover:text-blue-600 transition-colors duration-200"

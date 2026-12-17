@@ -9,23 +9,41 @@ import SavedJobs from "../utilities/components/SavedJobs";
 import Notifications from "../utilities/components/Notifications";
 import JobCards from "../utilities/components/JobCards";
 import { useNavigate } from "react-router-dom";
-import FetchUser from "../hooks/useFetchUser";
+import { useCallback } from "react";
+import { jwtDecode } from "jwt-decode";
+import { useDispatch, useSelector } from "react-redux";
+import {
+  applyToJob,
+  getMyJobApplications,
+  notifyUnreadCountsChanged,
+} from "../services/api";
+import { setSentApplicationsIds } from "../redux/sentApplications";
 
 const JobSeekerDashboard
   = ({ token }) => {
     const [dashboardJobPosted, setDashboardJobPosted] = useState([])
     const [allJobs, setAllJobs] = useState([])
     const [loading, setLoading] = useState(true);
+    const [buttonLoadingId, setButtonLoadingId] = useState("");
     const navigate = useNavigate();
+    const dispatch = useDispatch();
+    const sentApplicationsIds = useSelector(
+      (state) => state.sentApplication?.sentApplicationsIds || []
+    );
+    let userId;
+    try {
+      userId = jwtDecode(token).userid;
+    } catch (error) {
+      console.error("Could not read the current user from the session:", error);
+    }
 
 
     const BASE_URL = import.meta.env.VITE_BASE_URL;
 
 
-    const fetchJobs = async () => {
+    const fetchJobs = useCallback(async () => {
       setLoading(true);
       try {
-        console.log(`${BASE_URL}/${END_POINTS.JOBS}`, token, 'url')
         const response = await axios.post(
           `${BASE_URL}/${END_POINTS.JOBS}`,{},
           {
@@ -43,50 +61,83 @@ const JobSeekerDashboard
       } finally {
         setLoading(false);
       }
-    };
+    }, [BASE_URL, token]);
 
     useEffect(() => {
       fetchJobs()
       document.title = "Oppmore | Home";
-    }, []);
+    }, [fetchJobs]);
+
+    useEffect(() => {
+      if (!token) return undefined;
+      let active = true;
+      getMyJobApplications(token)
+        .then((response) => {
+          if (!active) return;
+          const applications = Array.isArray(response?.data?.data)
+            ? response.data.data
+            : [];
+          dispatch(
+            setSentApplicationsIds(
+              (Array.isArray(applications) ? applications : [])
+                .map((application) => {
+                  const jobId =
+                    application.jobId ?? application.job?._id ?? application._id;
+                  return typeof jobId === "object" ? jobId?._id : jobId;
+                })
+                .filter(Boolean)
+                .map(String)
+            )
+          );
+        })
+        .catch((error) => {
+          console.error(
+            "Could not load existing job applications:",
+            error.response?.data?.message || error
+          );
+        });
+
+      return () => {
+        active = false;
+      };
+    }, [dispatch, token]);
 
     const jobAppliedHandler = async (application) => {
+      if (!token) {
+        toast.error("Please sign in to apply for this job.");
+        navigate("/login");
+        return;
+      }
+      if (!application?._id) {
+        toast.error("This job is missing its ID. Please refresh and try again.");
+        return;
+      }
+      if (sentApplicationsIds.some((id) => String(id) === String(application._id))) {
+        toast("You have already applied for this job.");
+        return;
+      }
+
+      setButtonLoadingId(String(application._id));
       try {
-        const payload = {
-          jobId: application?._id,
-          organisation_name: application?.organisation_name,
-          job_profile: application?.job_profile,
-          ctc: application?.ctc,
-          description: application?.job_description,
-          job_location: application?.job_location,
-          job_type: application?.job_type,
-        };
-
-        if (!token) {
-          toast.error("User not found. Please log in again.");
-          navigate("/login");
-          return;
-        }
-
-        const response = await axios.post(
-          `${BASE_URL}/${END_POINTS.APPLY_JOB}`,
-          payload,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json"
-            },
-          }
+        const response = await applyToJob(token, application);
+        dispatch(
+          setSentApplicationsIds([
+            ...sentApplicationsIds.map(String),
+            String(application._id),
+          ])
         );
-
-        const { success, message } = response?.data;
-
-        if (success) {
-          toast.success(message);
-          window.location.reload();
-        }
+        notifyUnreadCountsChanged();
+        toast.success(
+          response.data?.message || "Application submitted successfully."
+        );
       } catch (err) {
-        toast.error(err.message);
+        toast.error(
+          err.response?.data?.message ||
+            err.message ||
+            "Could not submit your application. Please try again."
+        );
+      } finally {
+        setButtonLoadingId("");
       }
     };
 
@@ -95,8 +146,7 @@ const JobSeekerDashboard
         <JobSeekerHeader setDashboardJobPosted={setDashboardJobPosted} allJobs={allJobs} />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="space-y-8">
-            {/* Stats Grid */}
-            {/* <StatusCards userId={userId} /> */}
+            <StatusCards userId={userId} token={token} />
 
             {/* Main Content Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -115,6 +165,8 @@ const JobSeekerDashboard
                     dashboardJobPosted={dashboardJobPosted}
                     loading={loading}
                     jobAppliedHandler={jobAppliedHandler}
+                    buttonLoadingId={buttonLoadingId}
+                    sentApplicationsIds={sentApplicationsIds}
                   />
                 </div>
               </div>
@@ -122,7 +174,7 @@ const JobSeekerDashboard
               {/* Sidebar */}
               <div className="space-y-6">
                 <SavedJobs />
-                <Notifications />
+                <Notifications token={token} />
               </div>
             </div>
           </div>

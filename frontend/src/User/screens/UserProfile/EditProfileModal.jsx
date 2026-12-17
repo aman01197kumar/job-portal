@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   X,
   Save,
@@ -22,7 +22,7 @@ import { END_POINTS } from "../../../assets/END_POINTS";
 import Loader from "../../../utilities/components/Loader";
 
 export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
-  const [formData, setFormData] = useState(user);
+  const [formData, setFormData] = useState(user || {});
   const [savingChanges, setSavingChanges] = useState(false);
   const BASE_URL = import.meta.env.VITE_BASE_URL;
 
@@ -34,7 +34,9 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
 
   const GEO_LOCATION_API_KEY = import.meta.env.VITE_GEO_LOCATION_API_KEY;
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen) setFormData(user || {});
+  }, [isOpen, user]);
 
   const handleInputChange = (field, value) => {
     setFormData((prev) => ({
@@ -43,51 +45,87 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
     }));
   };
 
-  const handleTechStackChange = (techStack) => {
+  const handleTechStackChange = useCallback((techStack) => {
     setFormData((prev) => ({
       ...prev,
       techStack,
     }));
-  };
+  }, []);
+
+  if (!isOpen) return null;
 
   const handleImageSelect = (file, base64Image) => {
     setFormData((prev) => ({
       ...prev,
       image: file, // actual File object for upload
       imagePreview: base64Image, // optional, for showing preview
+      profile_img: file ? prev.profile_img : "",
     }));
   };
 
   const handleUseCurrentLocation = async () => {
     if (!isGeolocationAvailable) {
-      alert("Your browser does not support Geolocation.");
+      toast.error("Your browser does not support location services.");
       return;
     }
     if (!isGeolocationEnabled) {
-      alert("Please enable location services.");
+      toast.error("Please enable location services.");
+      return;
+    }
+    if (!coords) {
+      toast.error("Your current location is not available yet.");
       return;
     }
 
-    if (coords) {
-      const lat = coords.latitude.toFixed(4);
-      const lng = coords.longitude.toFixed(4);
+    if (!GEO_LOCATION_API_KEY) {
+      toast.error("Location lookup is not configured.");
+      return;
+    }
 
+    try {
+      const { latitude, longitude } = coords;
       const response = await axios.get(
-        `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${GEO_LOCATION_API_KEY}`
+        "https://maps.googleapis.com/maps/api/geocode/json",
+        {
+          params: {
+            latlng: `${latitude},${longitude}`,
+            key: GEO_LOCATION_API_KEY,
+          },
+        }
       );
 
-      const address = response?.data?.results[0]?.formatted_address.split(" ");
-      const requiredAddress =
-        address && address[6] + "" + address[7] + "," + address[9];
+      const addressComponents =
+        response?.data?.results?.[0]?.address_components || [];
+      const cityTypes = [
+        "locality",
+        "postal_town",
+        "sublocality_level_1",
+        "administrative_area_level_3",
+        "administrative_area_level_2",
+      ];
+      const city = cityTypes
+        .map((type) =>
+          addressComponents.find((component) => component.types?.includes(type))
+        )
+        .find(Boolean)?.long_name;
+
+      if (!city) {
+        toast.error("Could not determine a city for your current location.");
+        return;
+      }
 
       setFormData((prev) => ({
         ...prev,
-        location: requiredAddress,
+        location: city,
       }));
+    } catch (error) {
+      console.error("Unable to determine current city:", error);
+      toast.error("Unable to determine your current city.");
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event) => {
+    event?.preventDefault();
     const formDataToSend = new FormData();
 
     // append text fields
@@ -157,8 +195,14 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
             <div className="flex justify-center pb-6 border-b border-gray-100">
               <ImageUpload
                 currentImage={
-                  formData.imagePreview || `${BASE_URL}/${formData.profile_img}`
+                  formData.imagePreview ||
+                  (formData.profile_img
+                    ? /^https?:\/\//i.test(formData.profile_img)
+                      ? formData.profile_img
+                      : `${BASE_URL}/${formData.profile_img}`
+                    : "")
                 }
+                fallbackText={formData.username || formData.fullName}
                 onImageSelect={handleImageSelect}
               />
             </div>
@@ -177,7 +221,7 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
                   </label>
                   <input
                     type="text"
-                    value={formData.username || ""}
+                    value={user?.username? user?.username : user?.fullName}
                     disabled
                     className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition-all duration-200"
                   />

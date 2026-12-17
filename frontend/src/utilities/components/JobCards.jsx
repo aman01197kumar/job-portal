@@ -1,6 +1,7 @@
 import { Building, Eye, ExternalLink, IndianRupee } from "lucide-react";
 import Loader from "./Loader";
 import { useDispatch } from "react-redux";
+import { useNavigate } from "react-router-dom";
 import { addJobDescription } from "../../redux/jobDescription";
 
 const JobCards = ({
@@ -8,10 +9,11 @@ const JobCards = ({
   loading,
   jobAppliedHandler,
   buttonLoadingId,
-
+  sentApplicationsIds = [],
 }) => {
 
   const dispatch = useDispatch()
+  const navigate = useNavigate()
 
   const viewDetailHandler = (application) => {
     dispatch(addJobDescription(application))
@@ -43,32 +45,37 @@ const JobCards = ({
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-                <a
-                  href={`/job-details/${application?._id}`}
-                  onClick={() => viewDetailHandler(application)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => {
+                    viewDetailHandler(application);
+                    navigate(`/job-details/${application?._id}`);
+                  }}
                   className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-200 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-300"
                 >
                   <Eye size={16} />
                   View Details
-                </a>
+                </button>
 
                 <button
+                  type="button"
+                  disabled={
+                    buttonLoadingId === String(application?._id) ||
+                    sentApplicationsIds.some(
+                      (id) => String(id) === String(application?._id)
+                    )
+                  }
                   onClick={() => jobAppliedHandler(application)}
-
-                  className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-200
-                      bg-blue-600 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-
+                  className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-200 bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                 >
-                  {buttonLoadingId === application?._id ? (
+                  {buttonLoadingId === String(application?._id) ? (
                     <Loader width={5} height={5} />
+                  ) : sentApplicationsIds.some(
+                      (id) => String(id) === String(application?._id)
+                    ) ? (
+                    "Applied"
                   ) : (
-                    <>
-                      <ExternalLink size={16} />
-                      Apply Now
-
-                    </>
+                    <><ExternalLink size={16} />Apply Now</>
                   )}
                 </button>
               </div>

@@ -38,6 +38,28 @@ const appliedJobsSchema = mongoose.Schema({
     appliedOn: {
         type: Date,
         default: Date.now
+    },
+    applicationStatus: {
+        type: String,
+        enum: ["Applied", "Viewed", "Shortlisted", "Interview", "Offer", "Rejected"],
+        default: "Applied",
+    },
+    statusHistory: [{
+        status: {
+            type: String,
+            enum: ["Applied", "Viewed", "Shortlisted", "Interview", "Offer", "Rejected"],
+            required: true,
+        },
+        changedAt: { type: Date, default: Date.now, required: true },
+        changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    }],
+    applicationViewedAt: {
+        type: Date,
+        default: null,
+    },
+    resumeViewedAt: {
+        type: Date,
+        default: null,
     }
 
 })

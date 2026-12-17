@@ -1,70 +1,119 @@
-import {
-    Search,
-    MessageSquare,
-    Eye,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bell, MessageSquare } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { getNotifications, markNotificationRead } from "../../services/api";
+import { connectRealtime } from "../../services/realtime";
 
-const Notifications = () => {
-    const notifications = [
-        {
-            id: 1,
-            type: "application",
-            message: "Your application for Frontend Developer at TechCorp was viewed",
-            time: "2 hours ago",
-            icon: Eye,
-        },
-        {
-            id: 2,
-            type: "message",
-            message: "New message from Design Studio recruiter",
-            time: "4 hours ago",
-            icon: MessageSquare,
-        },
-        {
-            id: 3,
-            type: "job_match",
-            message: "5 new jobs match your preferences",
-            time: "1 day ago",
-            icon: Search,
-        },
-    ];
-    return (
-        <div className="bg-white rounded-xl shadow-lg border border-gray-100">
-            <div className="p-6 border-b border-gray-200">
-                <h2 className="text-xl font-semibold text-gray-900 flex items-center">
-                    <MessageSquare className="h-5 w-5 mr-2 text-green-600" />
-                    Recent Activity
-                </h2>
-            </div>
-            <div className="p-6">
-                <div className="space-y-4">
-                    {notifications.map((notification) => (
-                        <div
-                            key={notification.id}
-                            className="flex items-start space-x-3"
-                        >
-                            <div className="flex-shrink-0">
-                                <div className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center">
-                                    <notification.icon className="h-4 w-4 text-gray-600" />
-                                </div>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <p className="text-sm text-gray-900">
-                                    {notification.message}
-                                </p>
-                                <p className="text-xs text-gray-500 mt-1">
-                                    {notification.time}
-                                </p>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-                <button className="w-full mt-4 text-blue-600 hover:text-blue-700 text-sm font-medium">
-                    View All Notifications
-                </button>
-            </div>
-        </div>
-    )
-}
+const Notifications = ({ token }) => {
+  const [notifications, setNotifications] = useState([]);
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
 
-export default Notifications
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    getNotifications(token, { limit: 5 })
+      .then((response) => {
+        if (active) setNotifications(response.data.data);
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(
+            requestError.response?.data?.message ||
+              "Could not load recent notifications."
+          );
+        }
+      });
+
+    const socket = connectRealtime(token);
+    const handleNotification = (notification) => {
+      setNotifications((current) => [
+        notification,
+        ...current.filter((item) => item._id !== notification._id),
+      ].slice(0, 5));
+    };
+    socket.on("notification:new", handleNotification);
+
+    return () => {
+      active = false;
+      socket.disconnect();
+    };
+  }, [token]);
+
+  const handleNotificationClick = async (notification) => {
+    if (notification.readAt) return;
+    try {
+      await markNotificationRead(token, notification._id);
+      setNotifications((current) =>
+        current.map((item) =>
+          item._id === notification._id
+            ? { ...item, readAt: new Date().toISOString() }
+            : item
+        )
+      );
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.message ||
+          "Could not mark notification as read."
+      );
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-gray-100 bg-white shadow-lg">
+      <header className="flex items-center justify-between border-b border-gray-200 p-6">
+        <h2 className="flex items-center text-xl font-semibold text-gray-900">
+          <Bell className="mr-2 h-5 w-5 text-blue-600" />
+          Recent Activity
+        </h2>
+        <button
+          type="button"
+          onClick={() => navigate("/notifications")}
+          className="text-sm font-medium text-blue-700 hover:text-blue-900"
+        >
+          View all
+        </button>
+      </header>
+      {error && (
+        <p role="alert" className="px-6 pt-4 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      {notifications.length ? (
+        <ul className="divide-y divide-gray-100 px-6">
+          {notifications.map((notification) => (
+            <li key={notification._id}>
+              <button
+                type="button"
+                onClick={() => handleNotificationClick(notification)}
+                className="flex w-full items-start gap-3 py-4 text-left hover:bg-gray-50"
+              >
+                <span
+                  className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                    notification.readAt ? "bg-gray-200" : "bg-blue-600"
+                  }`}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                    <MessageSquare className="h-4 w-4 shrink-0 text-gray-500" />
+                    {notification.title}
+                  </span>
+                  <span className="mt-1 block text-sm text-gray-600">
+                    {notification.body}
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-400">
+                    {new Date(notification.createdAt).toLocaleString()}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="p-6 text-sm text-gray-500">No recent notifications.</p>
+      )}
+    </section>
+  );
+};
+
+export default Notifications;

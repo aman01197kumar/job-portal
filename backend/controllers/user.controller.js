@@ -7,6 +7,19 @@ import mongoose from "mongoose";
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
+const serializeUserProfile = (user, profile) => {
+  const profileData = profile?.toObject?.() ?? profile ?? {};
+
+  return {
+    ...user,
+    ...profileData,
+    userId: user._id,
+    username: profileData.username || user.full_name,
+    email: profileData.email || user.email,
+    feature_selection: user.feature_selection,
+  };
+};
+
 const userSignup = async (req, res) => {
   try {
     const { first_name, last_name, email, password, phone_number, user } =
@@ -38,7 +51,7 @@ const userSignup = async (req, res) => {
       email,
       phone_number,
       password: hashedPassword,
-      user,
+      feature_selection: user,
     });
 
     await users.save();
@@ -110,9 +123,9 @@ export const googleAuth = async (req, res) => {
 
 
 const userLogin = async (req, res) => {
-  const { email, password } = req.body;
-
   try {
+    const { email, password } = req.body ?? {};
+
     if (!email || !password)
       return res
         .status(400)
@@ -132,7 +145,6 @@ const userLogin = async (req, res) => {
       { userid: user._id, username: user.full_name, email: user.email },
       process.env.SECRET_KEY
     );
-    const fetchUserImage = await UserProfile.findOne({ userId: user._id });
 
     return res.status(200).json({
       message: "login successful",
@@ -156,21 +168,27 @@ export const getUserDashboard = async (req, res) => {
 
 export const getUserProfile = async (req, res) => {
   try {
-    const token = req.headers["authorization"].split(" ")[1];
-
-    const decode = await jwt.verify(token, process.env.SECRET_KEY);
-
-    const { userid } = decode;
-
+    const { userid } = req.user ?? {};
     if (!userid)
-      return res.status(404).json({
+      return res.status(401).json({
         success: false,
         message: "Session expired. Please login again",
       });
 
-    const user = await UserProfile.findOne({ userId: userid });
+    const user = await User.findById(userid).select("-password").lean();
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
 
-    return res.status(200).json({ success: true, data: user });
+    const profile = await UserProfile.findOne({ userId: user._id }).lean();
+
+    return res.status(200).json({
+      success: true,
+      data: serializeUserProfile(user, profile),
+    });
   } catch (err) {
     return res
       .status(500)
@@ -191,7 +209,7 @@ export const updateUserProfile = async (req, res) => {
     }
 
     // ✅ Fetch main user (for name & email)
-    const findUser = await User.findById(userId);
+    const findUser = await User.findById(userId).select("-password").lean();
 
     if (!findUser) {
       return res
@@ -246,7 +264,7 @@ export const updateUserProfile = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "User Data updated successfully!",
-      data: updatedProfile,
+      data: serializeUserProfile(findUser, updatedProfile),
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });

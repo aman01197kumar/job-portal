@@ -21,6 +21,8 @@ import logo from "../assets/imgs/logo.png";
 import { useDispatch, useSelector } from "react-redux";
 import { firstCharacters } from "../utilities/custom_modules/firstCharacter";
 import { removeToken } from "../redux/userInfo";
+import useRealtimeCounts from "../hooks/useRealtimeCounts";
+import HeaderActivityPanel from "../utilities/components/HeaderActivityPanel";
 
 const jobCategories = [
   {
@@ -58,21 +60,26 @@ const jobCategories = [
 ];
 
 const quickActions = [
-  { name: "Saved Jobs", href: "#", icon: Heart, count: "12" },
-  { name: "Applications", href: "#", icon: FileText, count: "8" },
-  { name: "Messages", href: "#", icon: MessageSquare, count: "3" },
+  { name: "Saved Jobs", href: "#", icon: Heart },
+  { name: "Applications", href: "/application-sent", icon: FileText },
+  { name: "Messages", href: "/messages", icon: MessageSquare },
+  { name: "Notifications", href: "/notifications", icon: Bell },
 ];
 
 export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [jobsDropdownOpen, setJobsDropdownOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [openActivity, setOpenActivity] = useState(null);
 
   const BASE_URL = import.meta.env.VITE_BASE_URL;
 
   const navigate = useNavigate();
-  const { username } = useSelector((state) => state.userInfo);
-  const { profileImage } = useSelector((state) => state.userInfo);
+  const { username, profileImage, user_token } = useSelector(
+    (state) => state.userInfo
+  );
+  const token = user_token || localStorage.getItem("token");
+  const unreadCounts = useRealtimeCounts(token);
   const dispatch = useDispatch();
 
   const handleLogout = () => {
@@ -102,7 +109,7 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
   };
 
   return (
-    <header className="bg-white shadow-lg border-b border-gray-200 sticky top-0 z-50">
+    <header className="relative bg-white shadow-lg border-b border-gray-200 sticky top-0 z-50">
       <nav className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
           {/* Logo */}
@@ -181,7 +188,7 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
               Companies
             </a>
             <a
-              href="career-advice"
+              href="/career-advice"
               className="text-gray-700 hover:text-blue-600 px-3 py-2 text-sm font-medium transition-colors duration-200"
             >
               Career Advice
@@ -204,17 +211,41 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
           </div>
 
           <div className="hidden lg:flex lg:items-center lg:space-x-4">
-            <button className="relative p-2 text-gray-600 hover:text-blue-600 hover:bg-gray-100 rounded-lg transition-all duration-200">
+            <button
+              type="button"
+              onClick={() => {
+                setProfileDropdownOpen(false);
+                setOpenActivity((current) =>
+                  current === "messages" ? null : "messages"
+                );
+              }}
+              aria-label={`Messages, ${unreadCounts.messages} unread`}
+              className="relative p-2 text-gray-600 hover:text-blue-600 hover:bg-gray-100 rounded-lg transition-all duration-200"
+            >
               <MessageSquare className="h-5 w-5" />
-              <span className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-                5
-              </span>
+              {unreadCounts.messages > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
+                  {unreadCounts.messages > 99 ? "99+" : unreadCounts.messages}
+                </span>
+              )}
             </button>
-            <button className="relative p-2 text-gray-600 hover:text-blue-600 hover:bg-gray-100 rounded-lg transition-all duration-200">
+            <button
+              type="button"
+              onClick={() => {
+                setProfileDropdownOpen(false);
+                setOpenActivity((current) =>
+                  current === "notifications" ? null : "notifications"
+                );
+              }}
+              aria-label={`Notifications, ${unreadCounts.notifications} unread`}
+              className="relative p-2 text-gray-600 hover:text-blue-600 hover:bg-gray-100 rounded-lg transition-all duration-200"
+            >
               <Bell className="h-5 w-5" />
-              <span className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-                5
-              </span>
+              {unreadCounts.notifications > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
+                  {unreadCounts.notifications > 99 ? "99+" : unreadCounts.notifications}
+                </span>
+              )}
             </button>
 
             <div className="relative">
@@ -269,13 +300,17 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
                   </div>
 
                   <div className="py-2">
-                    <span
-                      onClick={()=>navigate(`/user-profile/${username}`)}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileDropdownOpen(false);
+                        navigate(`/user-profile/${encodeURIComponent(username || "me")}`);
+                      }}
                       className="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors duration-200"
                     >
                       <User className="h-4 w-4 mr-3" />
                       View Profile
-                    </span>
+                    </button>
                     <a
                       href="#"
                       className="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors duration-200"
@@ -361,25 +396,41 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
             </div>
 
             {/* Quick Actions */}
-            <div className="grid grid-cols-3 gap-4 py-4 border-b border-gray-200">
+            <div className="grid grid-cols-2 gap-3 py-4 border-b border-gray-200 sm:grid-cols-4">
               {quickActions.map((action) => (
-                <a
+                <button
                   key={action.name}
-                  href={action.href}
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    if (action.name === "Messages" || action.name === "Notifications") {
+                      setOpenActivity(
+                        action.name === "Messages" ? "messages" : "notifications"
+                      );
+                    } else if (action.href !== "#") {
+                      navigate(action.href);
+                    }
+                  }}
                   className="flex flex-col items-center p-3 rounded-lg hover:bg-gray-50 transition-colors duration-200"
                 >
                   <div className="relative">
                     <action.icon className="h-6 w-6 text-gray-600" />
-                    {action.count && (
-                      <span className="absolute -top-2 -right-2 h-4 w-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-                        {action.count}
+                    {(action.name === "Messages"
+                      ? unreadCounts.messages
+                      : action.name === "Notifications"
+                        ? unreadCounts.notifications
+                        : 0) > 0 && (
+                      <span className="absolute -top-2 -right-2 min-w-4 h-4 px-1 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
+                        {action.name === "Messages"
+                          ? unreadCounts.messages
+                          : unreadCounts.notifications}
                       </span>
                     )}
                   </div>
                   <span className="text-xs text-gray-600 mt-1">
                     {action.name}
                   </span>
-                </a>
+                </button>
               ))}
             </div>
 
@@ -404,7 +455,7 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
                 Salary Guide
               </a>
               <a
-                href="career-advice"
+                href="/career-advice"
                 className="block px-3 py-2 text-base font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50 rounded-lg transition-colors duration-200"
               >
                 Career Advice
@@ -413,13 +464,17 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
 
             {/* Account Actions */}
             <div className="pt-4 border-t border-gray-200 space-y-2">
-              <a
-                href={`/user-profile/${username}`}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate(`/user-profile/${encodeURIComponent(username || "me")}`);
+                }}
                 className="flex items-center px-3 py-2 text-base font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50 rounded-lg transition-colors duration-200"
               >
                 <User className="h-5 w-5 mr-3" />
                 View Profile
-              </a>
+              </button>
               <a
                 href="#"
                 className="flex items-center px-3 py-2 text-base font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50 rounded-lg transition-colors duration-200"
@@ -440,12 +495,21 @@ export const JobSeekerHeader = ({ setDashboardJobPosted, allJobs }) => {
       )}
 
       {/* Overlay for dropdowns */}
-      {(jobsDropdownOpen || profileDropdownOpen) && (
+      {openActivity && (
+        <HeaderActivityPanel
+          type={openActivity}
+          token={token}
+          onClose={() => setOpenActivity(null)}
+        />
+      )}
+
+      {(jobsDropdownOpen || profileDropdownOpen || openActivity) && (
         <div
           className="fixed inset-0 z-40"
           onClick={() => {
             setJobsDropdownOpen(false);
             setProfileDropdownOpen(false);
+            setOpenActivity(null);
           }}
         />
       )}

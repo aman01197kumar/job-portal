@@ -10,14 +10,14 @@ const DashboardAccess = ({ token }) => {
     END_POINT: END_POINTS.DASHBOARD_ACCESS
   })
 
-  const feature_selection = data?.feature_selection
+  const feature_selection = (data?.feature_selection || "").toLowerCase();
 
   if (loading) return <p>Loading...</p>
   if (error) return <p>Error...</p>
 
   return (
     <div className="w-full bg-gray-100">
-      {feature_selection === "Job Seeker" ? (
+      {feature_selection === "job seeker" || feature_selection === "job-seeker" ? (
         <JobSeekerDashboard token={token} />
       ) : feature_selection === "employer" ? (
         <EmployerDashboard userData={data} />

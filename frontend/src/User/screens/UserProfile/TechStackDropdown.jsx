@@ -5,7 +5,7 @@ import { techStacks } from "../../../assets/tech_stacks";
 export const TechStackDropdown = ({ onSelectionChange, profileTechStacks }) => {
   const [open, setOpen] = useState(false);
   const [selectedTechStack, setSelectedTechStack] = useState(profileTechStacks);
-  const [allTechStacks, setAllTechStacks] = useState(techStacks);
+  const allTechStacks = techStacks;
   const menuRef = useRef(null);
 
 
@@ -34,7 +34,7 @@ export const TechStackDropdown = ({ onSelectionChange, profileTechStacks }) => {
 
   useEffect(() => {
     onSelectionChange(selectedTechStack);
-  }, [selectedTechStack]);
+  }, [onSelectionChange, selectedTechStack]);
 
   
   return (

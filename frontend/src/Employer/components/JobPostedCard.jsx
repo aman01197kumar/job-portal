@@ -1,6 +1,8 @@
-import React from "react";
+import { useNavigate } from "react-router-dom";
 
 const JobPostedCard = ({ organisation_name, job_profile, jobId }) => {
+  const navigate = useNavigate();
+
   return (
     <div className="bg-white shadow rounded-lg p-5 flex flex-col justify-between hover:shadow-lg transition">
       <div>
@@ -10,12 +12,14 @@ const JobPostedCard = ({ organisation_name, job_profile, jobId }) => {
 
       <div className="flex justify-between mt-4">
         <button
+          type="button"
           className="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600"
-          onClick={() => alert(`View details for Job ID: ${jobId}`)}
+          onClick={() => navigate(`/admin/job-posted/${jobId}/applicants`)}
         >
-          View Details
+          View Applicants
         </button>
         <button
+          type="button"
           className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600"
           onClick={() => alert(`Remove Job ID: ${jobId}`)}
         >

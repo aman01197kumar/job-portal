@@ -13,7 +13,8 @@ import { auth } from "../middlewares/auth.middleware.js";
 export const user_router = express.Router();
 
 user_router.post("/signup", userSignup);
-user_router.post("/login", userLogin);
+// user_router.post("/login", userLogin);
+user_router.post("/login",userLogin);
 user_router.get('/google-auth', googleAuth)
 
 
