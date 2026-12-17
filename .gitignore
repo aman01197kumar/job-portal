@@ -5,3 +5,4 @@ dist/
 # Large media files
 env/*
 .env
+/backend/private_uploads/

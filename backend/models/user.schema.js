@@ -6,6 +6,8 @@ const userSchema = mongoose.Schema({
     required: true,
     unique: true,
     index: true,
+    lowercase: true,
+    trim: true,
   },
   full_name: {
     type: String,
@@ -14,6 +16,7 @@ const userSchema = mongoose.Schema({
   phone_number: { type: String, required: true, unique: true, index: true },
   password: { type: String, required: true },
   feature_selection: { type: String, required: true },
+  email_verified: { type: Boolean, default: false },
 }, { timestamps: true });
 
 export const User = mongoose.model("User", userSchema);

@@ -13,6 +13,7 @@ import AdminProtectedRoute from "./protectedRoutes/AdminProjectedRoute";
 import JobSeekerProtectedRoute from "./protectedRoutes/JobseekerProtectedRoutes";
 import FeatureSelection from "./features/FeatureSelection";
 import Signup from "./auth/Signup";
+import VerifyEmployerEmail from "./auth/VerifyEmployerEmail";
 import UserLogin from "./auth/UserLogin";
 import JobSeekerForm from "./forms/JobSeekerForm";
 import { useSelector } from "react-redux";
@@ -50,6 +51,11 @@ const App = () => {
           path="/signup"
           element={token ? <Navigate to="/dashboard" /> : <Signup />}
         />
+        <Route
+          path="/verify-employer-email"
+          element={<VerifyEmployerEmail />}
+        />
+        <Route path="/feature-selection" element={<FeatureSelection />} />
 
         {/* Protected Routes */}
         <Route element={<ProtectedRoute />}>
@@ -58,7 +64,6 @@ const App = () => {
           <Route path="/messages" element={<MessagesPage token={token} />} />
           <Route path="/notifications" element={<NotificationsPage token={token} />} />
           <Route path="/career-advice" element={<CareerAdvice />} />
-          <Route path="/feature-selection" element={<FeatureSelection />} />
           <Route path="/jobseeker" element={<JobSeekerForm />} />
           <Route path="/user-profile/:username" element={<ProfilePage token={token} />} />
 

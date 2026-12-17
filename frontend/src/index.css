@@ -1,1 +1,36 @@
 @import "tailwindcss";
+
+.input-field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  background-color: #fff;
+  color: #0f172a;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.input-field::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
+.input-field:focus {
+  border-color: #4f46e5;
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(79 70 229 / 18%);
+}
+
+.input-field.pr-10 {
+  padding-right: 2.5rem;
+}
+
+textarea.input-field {
+  min-height: 7rem;
+  resize: vertical;
+}
