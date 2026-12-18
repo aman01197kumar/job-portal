@@ -15,23 +15,23 @@ import {
 } from "lucide-react";
 import { TechStackDropdown } from "./TechStackDropdown";
 import ImageUpload from "./ImageUpload";
-import { useGeolocated } from "react-geolocated";
 import axios from "axios";
-import toast, { Toaster } from "react-hot-toast";
+import toast from "react-hot-toast";
 import { END_POINTS } from "../../../assets/END_POINTS";
 import Loader from "../../../utilities/components/Loader";
 
-export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
+export const EditProfileModal = ({
+  user,
+  isOpen,
+  onClose,
+  onSaved,
+  token,
+  userId,
+}) => {
   const [formData, setFormData] = useState(user || {});
   const [savingChanges, setSavingChanges] = useState(false);
+  const [locating, setLocating] = useState(false);
   const BASE_URL = import.meta.env.VITE_BASE_URL;
-
-  const { coords, isGeolocationAvailable, isGeolocationEnabled } =
-    useGeolocated({
-      positionOptions: { enableHighAccuracy: true },
-      userDecisionTimeout: 10000,
-    });
-
   const GEO_LOCATION_API_KEY = import.meta.env.VITE_GEO_LOCATION_API_KEY;
 
   useEffect(() => {
@@ -60,67 +60,75 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
       image: file, // actual File object for upload
       imagePreview: base64Image, // optional, for showing preview
       profile_img: file ? prev.profile_img : "",
+      removeProfileImage: !file,
     }));
   };
 
   const handleUseCurrentLocation = async () => {
-    if (!isGeolocationAvailable) {
+    if (!navigator.geolocation) {
       toast.error("Your browser does not support location services.");
       return;
     }
-    if (!isGeolocationEnabled) {
-      toast.error("Please enable location services.");
-      return;
-    }
-    if (!coords) {
-      toast.error("Your current location is not available yet.");
-      return;
-    }
 
-    if (!GEO_LOCATION_API_KEY) {
-      toast.error("Location lookup is not configured.");
-      return;
-    }
-
+    setLocating(true);
     try {
-      const { latitude, longitude } = coords;
-      const response = await axios.get(
-        "https://maps.googleapis.com/maps/api/geocode/json",
-        {
-          params: {
-            latlng: `${latitude},${longitude}`,
-            key: GEO_LOCATION_API_KEY,
-          },
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 60000,
+        });
+      });
+      const { latitude, longitude } = position.coords;
+      const coordinates = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+      let location = coordinates;
+
+      if (GEO_LOCATION_API_KEY) {
+        try {
+          const response = await axios.get(
+            "https://maps.googleapis.com/maps/api/geocode/json",
+            {
+              params: {
+                latlng: `${latitude},${longitude}`,
+                key: GEO_LOCATION_API_KEY,
+              },
+            }
+          );
+          const result = response?.data?.results?.[0];
+          const addressComponents = result?.address_components || [];
+          const cityTypes = [
+            "locality",
+            "postal_town",
+            "sublocality_level_1",
+            "administrative_area_level_3",
+            "administrative_area_level_2",
+          ];
+          const city = cityTypes
+            .map((type) =>
+              addressComponents.find((component) =>
+                component.types?.includes(type)
+              )
+            )
+            .find(Boolean)?.long_name;
+          location = city || result?.formatted_address || coordinates;
+        } catch (error) {
+          console.error("Unable to reverse geocode current location:", error);
         }
-      );
-
-      const addressComponents =
-        response?.data?.results?.[0]?.address_components || [];
-      const cityTypes = [
-        "locality",
-        "postal_town",
-        "sublocality_level_1",
-        "administrative_area_level_3",
-        "administrative_area_level_2",
-      ];
-      const city = cityTypes
-        .map((type) =>
-          addressComponents.find((component) => component.types?.includes(type))
-        )
-        .find(Boolean)?.long_name;
-
-      if (!city) {
-        toast.error("Could not determine a city for your current location.");
-        return;
       }
 
-      setFormData((prev) => ({
-        ...prev,
-        location: city,
-      }));
+      handleInputChange("location", location);
+      toast.success("Current location added.");
     } catch (error) {
-      console.error("Unable to determine current city:", error);
-      toast.error("Unable to determine your current city.");
+      console.error("Unable to get current location:", error);
+      toast.error(
+        error.code === 1
+          ? "Location is blocked. Allow it in this site's browser settings, then try again."
+          : error.code === 3
+            ? "Location request timed out. Please try again."
+            : "Unable to get your current location."
+      );
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -144,30 +152,53 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
       "availabilityStatus",
       formData.availabilityStatus || ""
     );
-    for (let i = 0; i < formData?.techStack?.length; i++) {
-      formDataToSend.append(`techStack[${i}]`, formData.techStack[i]);
-    }
+    formDataToSend.append(
+      "techStack",
+      JSON.stringify(Array.isArray(formData.techStack) ? formData.techStack : [])
+    );
+    formDataToSend.append(
+      "removeProfileImage",
+      formData.removeProfileImage ? "true" : "false"
+    );
 
     // append files (make sure you're setting them in state correctly)
-    if (formData.image) formDataToSend.append("image", formData.image);
-    if (formData.resume) formDataToSend.append("resume", formData.resume);
+    if (formData.image instanceof File) {
+      formDataToSend.append("image", formData.image);
+    }
+    if (formData.resume instanceof File) {
+      formDataToSend.append("resume", formData.resume);
+    }
 
     try {
+      if (!userId && !user?.userId) {
+        throw new Error("Your user account could not be identified. Please reload and try again.");
+      }
+      const authToken = token || localStorage.getItem("token");
+      if (!authToken) {
+        throw new Error("Your session has expired. Please sign in again.");
+      }
       setSavingChanges(true);
 
       const response = await axios.put(
-        `${BASE_URL}/${END_POINTS.UPDATE_USER_PROFILE}/${userId}`,
-        formDataToSend
+        `${BASE_URL}/${END_POINTS.UPDATE_USER_PROFILE}/${userId || user.userId}`,
+        formDataToSend,
+        { headers: { Authorization: `Bearer ${authToken}` } }
       );
 
-      toast.success(response?.data?.message);
-
-      // Give the toast a moment, then reload the page
-      // window.location.reload();
-      setSavingChanges(false);
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "Could not update your profile.");
+      }
+      const updatedProfile = response.data.data;
+      setFormData(updatedProfile);
+      onSaved?.(updatedProfile);
+      toast.success(response.data.message || "Profile updated successfully.");
     } catch (error) {
       console.error("Error updating profile:", error);
-      toast.error("Failed to update profile");
+      toast.error(
+        error.response?.data?.message ||
+          error.message ||
+          "Failed to update profile."
+      );
     } finally {
       // Always reset the loader, even if there's an error
       setSavingChanges(false);
@@ -190,7 +221,11 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
 
         {/* Scrollable Content */}
         <div className="overflow-y-auto max-h-[calc(90vh-140px)]">
-          <form onSubmit={handleSubmit} className="p-6 space-y-8">
+          <form
+            id="edit-profile-form"
+            onSubmit={handleSubmit}
+            className="p-6 space-y-8"
+          >
             {/* Profile Image */}
             <div className="flex justify-center pb-6 border-b border-gray-100">
               <ImageUpload
@@ -258,12 +293,16 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
 
                   <button
                     type="button"
+                    disabled={locating}
                     onClick={handleUseCurrentLocation}
-                    className="flex items-center mt-2 text-sm text-blue-500 hover:underline"
+                    className="flex items-center mt-2 text-sm text-blue-500 hover:underline disabled:cursor-wait disabled:opacity-60"
                   >
                     <Locate className="w-4 h-4 mr-1" />
-                    Use current location
+                    {locating ? "Getting current location…" : "Use current location"}
                   </button>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Browser location permission is required.
+                  </p>
                 </div>
               </div>
             </div>
@@ -332,7 +371,7 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
                     Availability Status
                   </label>
                   <select
-                    value={formData.availabilityStatus}
+                    value={formData.availabilityStatus || ""}
                     onChange={(e) =>
                       handleInputChange(
                         "availabilityStatus",
@@ -341,7 +380,7 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
                     }
                     className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition-all duration-200"
                   >
-                    <option>Availability Status</option>
+                    <option value="">Availability Status</option>
                     <option value="available">Available</option>
                     <option value="busy">Busy</option>
                     <option value="unavailable">Unavailable</option>
@@ -431,7 +470,9 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
               </h4>
               <TechStackDropdown
                 onSelectionChange={handleTechStackChange}
-                profileTechStacks={user?.techStack || []}
+                profileTechStacks={
+                  Array.isArray(user?.techStack) ? user.techStack : []
+                }
               />
             </div>
           </form>
@@ -447,8 +488,9 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
             Cancel
           </button>
           <button
-            type="button"
-            onClick={handleSubmit}
+            type="submit"
+            form="edit-profile-form"
+            disabled={savingChanges}
             className="px-6 py-3 bg-blue-500 text-white hover:bg-blue-600 rounded-lg transition-all duration-200 flex items-center font-medium shadow-lg hover:shadow-xl"
           >
             {savingChanges ? (
@@ -465,7 +507,6 @@ export const EditProfileModal = ({ user, isOpen, onClose, userId }) => {
           </button>
         </div>
       </div>
-      <Toaster />
     </div>
   );
 };

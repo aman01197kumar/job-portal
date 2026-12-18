@@ -13,9 +13,7 @@ import { useCallback } from "react";
 import { jwtDecode } from "jwt-decode";
 import { useDispatch, useSelector } from "react-redux";
 import {
-  applyToJob,
   getMyJobApplications,
-  notifyUnreadCountsChanged,
 } from "../services/api";
 import { setSentApplicationsIds } from "../redux/sentApplications";
 
@@ -24,7 +22,6 @@ const JobSeekerDashboard
     const [dashboardJobPosted, setDashboardJobPosted] = useState([])
     const [allJobs, setAllJobs] = useState([])
     const [loading, setLoading] = useState(true);
-    const [buttonLoadingId, setButtonLoadingId] = useState("");
     const navigate = useNavigate();
     const dispatch = useDispatch();
     const sentApplicationsIds = useSelector(
@@ -102,7 +99,7 @@ const JobSeekerDashboard
       };
     }, [dispatch, token]);
 
-    const jobAppliedHandler = async (application) => {
+    const jobAppliedHandler = (application) => {
       if (!token) {
         toast.error("Please sign in to apply for this job.");
         navigate("/login");
@@ -117,28 +114,9 @@ const JobSeekerDashboard
         return;
       }
 
-      setButtonLoadingId(String(application._id));
-      try {
-        const response = await applyToJob(token, application);
-        dispatch(
-          setSentApplicationsIds([
-            ...sentApplicationsIds.map(String),
-            String(application._id),
-          ])
-        );
-        notifyUnreadCountsChanged();
-        toast.success(
-          response.data?.message || "Application submitted successfully."
-        );
-      } catch (err) {
-        toast.error(
-          err.response?.data?.message ||
-            err.message ||
-            "Could not submit your application. Please try again."
-        );
-      } finally {
-        setButtonLoadingId("");
-      }
+      navigate(`/job-details/${application._id}/apply`, {
+        state: { job: application },
+      });
     };
 
     return (
@@ -165,7 +143,6 @@ const JobSeekerDashboard
                     dashboardJobPosted={dashboardJobPosted}
                     loading={loading}
                     jobAppliedHandler={jobAppliedHandler}
-                    buttonLoadingId={buttonLoadingId}
                     sentApplicationsIds={sentApplicationsIds}
                   />
                 </div>

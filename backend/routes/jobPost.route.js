@@ -15,6 +15,7 @@ import {
   updateJobApplicationStatus,
 } from "../controllers/jobPost.controller.js";
 import { auth } from "../middlewares/auth.middleware.js";
+import { applicationResumeUpload } from "../middlewares/fileUpload.multer.js";
 
 const router = express.Router();
 
@@ -32,7 +33,19 @@ router.get('/admin/job/posted/:userId', getJobsEmployerPanel)
 
 //Job Seeker
 //POST sent job application
-router.post('/job-applications', auth, sentJobApplicationController)
+const handleApplicationResume = (req, res, next) => {
+  applicationResumeUpload.single("resume")(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    return next();
+  });
+};
+
+router.post('/job-applications', auth, handleApplicationResume, sentJobApplicationController)
 router.get('/job-applications/mine', auth, getMyJobApplications)
 router.get('/job-applications/jobs/:jobId', auth, getEmployerJobApplications)
 router.post('/job-applications/:applicationId/view', auth, markEmployerApplicationViewed)

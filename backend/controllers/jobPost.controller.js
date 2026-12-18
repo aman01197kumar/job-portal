@@ -1,7 +1,11 @@
 import { JobPost } from "../models/jobPost.schema.js";
 import mongoose from "mongoose";
 import { APPLIEDJOBS } from "../models/appliedJobs.schema.js";
+import { User } from "../models/user.schema.js";
 import { UserProfile } from "../models/userProfile.schema.js";
+import path from "node:path";
+import { existsSync, unlinkSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createNotification, notifyJobPosting } from "../utils/notificationService.js";
 import {
   closeRejectedApplicationConversation,
@@ -16,6 +20,27 @@ const APPLICATION_STATUSES = [
   "Offer",
   "Rejected",
 ];
+const EXPERIENCE_LEVELS = ["Fresher", "1-3 years", "3-5 years", "5+ years"];
+const backendRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  ".."
+);
+const privateApplicationResumes = path.join(
+  backendRoot,
+  "private_uploads",
+  "application_resumes"
+);
+const legacyResumesDirectory = path.join(backendRoot, "uploads", "resume");
+const discardApplicationResume = (req) => {
+  if (req.file?.path && existsSync(req.file.path)) {
+    unlinkSync(req.file.path);
+  }
+};
+
+const rejectApplication = (req, res, status, message) => {
+  discardApplicationResume(req);
+  return res.status(status).json({ success: false, message });
+};
 
 export const createJobPost = async (req, res) => {
   try {
@@ -140,7 +165,9 @@ export const getAppliedJobsByCandidate = async (req, res) => {
   try {
     const { userId } = req.params;
 
-    const jobPosts = await APPLIEDJOBS.find({ userId }).populate("userId", "full_name email");
+    const jobPosts = await APPLIEDJOBS.find({ userId })
+      .select("-resume -skills -aboutApplicant -experienceLevel -currentRole -coverLetter")
+      .populate("userId", "full_name email");
 
     if (!jobPosts) {
       return res.status(404).json({
@@ -190,65 +217,103 @@ export const sentJobApplicationController = async (req, res) => {
     const userId = req.user?.userid;
     const {
       jobId,
-      organisation_name,
-      job_profile,
-      ctc,
-      job_location,
-      job_type,
-      description,
+      skills: submittedSkills,
+      aboutApplicant: submittedAbout = "",
+      experienceLevel: submittedExperienceLevel = "",
+      currentRole: submittedCurrentRole = "",
+      coverLetter: submittedCoverLetter = "",
     } = req.body ?? {};
 
     // 🧩 Validate userId
     if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized. Please login again.",
-      });
+      return rejectApplication(req, res, 401, "Unauthorized. Please login again.");
     }
 
     if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid userId. Please login again.",
-      });
+      return rejectApplication(req, res, 400, "Invalid userId. Please login again.");
+    }
+
+    const applicant = await User.findById(userId).select("feature_selection");
+    if (!applicant) {
+      return rejectApplication(req, res, 404, "Applicant account not found.");
+    }
+    if (!["job-seeker", "job seeker"].includes(applicant.feature_selection?.toLowerCase())) {
+      return rejectApplication(req, res, 403, "Only job seekers can apply to jobs.");
     }
 
     // 🧩 Validate jobId
     if (!jobId || !mongoose.Types.ObjectId.isValid(jobId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid or missing jobId.",
-      });
+      return rejectApplication(req, res, 400, "Invalid or missing jobId.");
     }
 
     // 🧩 Check if the job exists in JobPost collection
     const jobExists = await JobPost.findById(jobId);
     if (!jobExists) {
-      return res.status(404).json({
-        success: false,
-        message: "Job not found.",
-      });
+      return rejectApplication(req, res, 404, "Job not found.");
+    }
+
+    if (!req.file) {
+      return rejectApplication(req, res, 400, "A resume is required to apply.");
+    }
+
+    const skills = typeof submittedSkills === "string"
+      ? [...new Set(submittedSkills.split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean))]
+      : [];
+    if (!skills.length || skills.length > 50 || skills.some((skill) => skill.length > 60)) {
+      return rejectApplication(req, res, 400, "Enter between 1 and 50 valid skills.");
+    }
+
+    if (
+      typeof submittedExperienceLevel !== "string" ||
+      (submittedExperienceLevel &&
+        !EXPERIENCE_LEVELS.includes(submittedExperienceLevel))
+    ) {
+      return rejectApplication(req, res, 400, "Choose a valid experience level.");
+    }
+
+    if (
+      typeof submittedAbout !== "string" ||
+      typeof submittedCurrentRole !== "string" ||
+      typeof submittedCoverLetter !== "string" ||
+      submittedAbout.length > 5000 ||
+      submittedCurrentRole.length > 120 ||
+      submittedCoverLetter.length > 10000
+    ) {
+      return rejectApplication(
+        req,
+        res,
+        400,
+        "One or more application fields are too long or invalid."
+      );
     }
 
     // 🧩 Check if user already applied for this job
     const alreadyApplied = await APPLIEDJOBS.findOne({ userId, jobId });
     if (alreadyApplied) {
-      return res.status(400).json({
-        success: false,
-        message: "You have already applied for this job.",
-      });
+      return rejectApplication(
+        req,
+        res,
+        400,
+        "You have already applied for this job."
+      );
     }
 
     // 🧩 Create a new applied job record
     const newApplication = new APPLIEDJOBS({
       userId,
       jobId,
-      organisation_name: organisation_name || jobExists.organisation_name,
-      job_profile: job_profile || jobExists.job_profile,
-      ctc: ctc || jobExists.ctc,
-      job_location: job_location || jobExists.job_location,
-      job_type: job_type || jobExists.job_type,
-      description: description || jobExists.job_description,
+      organisation_name: jobExists.organisation_name,
+      job_profile: jobExists.job_profile,
+      ctc: jobExists.ctc,
+      job_location: jobExists.job_location,
+      job_type: jobExists.job_type,
+      description: jobExists.job_description,
+      resume: path.relative(backendRoot, req.file.path).replace(/\\/g, "/"),
+      skills,
+      aboutApplicant: submittedAbout.trim(),
+      experienceLevel: submittedExperienceLevel,
+      currentRole: submittedCurrentRole.trim(),
+      coverLetter: submittedCoverLetter.trim(),
       applicationStatus: "Applied",
       statusHistory: [{ status: "Applied", changedAt: new Date(), changedBy: userId }],
     });
@@ -276,6 +341,7 @@ export const sentJobApplicationController = async (req, res) => {
     });
 
   } catch (error) {
+    discardApplicationResume(req);
     console.error("❌ Error while sending application:", error);
     return res.status(500).json({
       success: false,
@@ -287,6 +353,7 @@ export const sentJobApplicationController = async (req, res) => {
 export const getMyJobApplications = async (req, res) => {
   try {
     const applications = await APPLIEDJOBS.find({ userId: req.user.userid })
+      .select("-resume")
       .sort({ appliedOn: -1 })
       .lean();
     return res.status(200).json({ success: true, data: applications });
@@ -324,8 +391,9 @@ export const getEmployerJobApplications = async (req, res) => {
     const data = applications.map((application) => {
       const candidate = application.userId;
       const profile = profileByUserId.get(String(candidate?._id));
+      const { resume, ...applicationDetails } = application;
       return {
-        ...application,
+        ...applicationDetails,
         applicationStatus: application.applicationStatus || "Applied",
         statusHistory:
           application.statusHistory?.length
@@ -341,7 +409,7 @@ export const getEmployerJobApplications = async (req, res) => {
               jobTitle: profile?.jobTitle || "",
             }
           : null,
-        resumeAvailable: Boolean(profile?.resume),
+        resumeAvailable: Boolean(resume || profile?.resume),
       };
     });
 
@@ -442,11 +510,12 @@ export const markEmployerApplicationViewed = async (req, res) => {
     const candidate = await UserProfile.findOne({ userId: application.userId })
       .select("resume")
       .lean();
+    const { resume, ...applicationData } = application.toObject();
     return res.status(200).json({
       success: true,
       data: {
-        ...application.toObject(),
-        resumeAvailable: Boolean(candidate?.resume),
+        ...applicationData,
+        resumeAvailable: Boolean(resume || candidate?.resume),
       },
     });
   } catch (error) {
@@ -470,7 +539,19 @@ export const getApplicantResume = async (req, res) => {
     let { application } = result;
     const { job } = result;
     const profile = await UserProfile.findOne({ userId: application.userId });
-    if (!profile?.resume) {
+    const savedResumePath = application.resume
+      ? path.resolve(backendRoot, application.resume)
+      : profile?.resume
+        ? path.resolve(backendRoot, profile.resume)
+        : null;
+    const resumeDirectory = application.resume
+      ? privateApplicationResumes
+      : legacyResumesDirectory;
+    if (
+      !savedResumePath ||
+      path.dirname(savedResumePath) !== resumeDirectory ||
+      !existsSync(savedResumePath)
+    ) {
       return res.status(404).json({ success: false, message: "Candidate has not uploaded a resume" });
     }
 
@@ -497,9 +578,12 @@ export const getApplicantResume = async (req, res) => {
       application = await APPLIEDJOBS.findById(application._id);
     }
 
-    return res.status(200).json({
-      success: true,
-      data: { resumeUrl: profile.resume, viewedAt: application.resumeViewedAt },
+    res.type(path.extname(savedResumePath));
+    return res.download(savedResumePath, path.basename(savedResumePath), (error) => {
+      if (error && !res.headersSent) {
+        console.error("Could not send applicant resume:", error);
+        res.status(500).json({ success: false, message: "Could not download this resume." });
+      }
     });
   } catch (error) {
     console.error("Could not record resume view:", error);
@@ -586,7 +670,9 @@ export const updateJobApplicationStatus = async (req, res) => {
       });
     }
 
-    return res.status(200).json({ success: true, data: application });
+    const applicationData = application.toObject();
+    delete applicationData.resume;
+    return res.status(200).json({ success: true, data: applicationData });
   } catch (error) {
     console.error("Could not update application status:", error);
     return res.status(500).json({ success: false, message: error.message });
@@ -604,7 +690,9 @@ export const getSentJobApplication = async (req, res) => {
   }
 
   try {
-    const userApplications = await APPLIEDJOBS.find({ userId }).lean();
+    const userApplications = await APPLIEDJOBS.find({ userId })
+      .select("-resume -skills -aboutApplicant -experienceLevel -currentRole -coverLetter")
+      .lean();
     if (!userApplications.length) {
       return res.status(200).json({
         success: true,

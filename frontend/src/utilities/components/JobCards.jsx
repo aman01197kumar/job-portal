@@ -8,7 +8,6 @@ const JobCards = ({
   dashboardJobPosted,
   loading,
   jobAppliedHandler,
-  buttonLoadingId,
   sentApplicationsIds = [],
 }) => {
 
@@ -59,18 +58,13 @@ const JobCards = ({
 
                 <button
                   type="button"
-                  disabled={
-                    buttonLoadingId === String(application?._id) ||
-                    sentApplicationsIds.some(
-                      (id) => String(id) === String(application?._id)
-                    )
-                  }
+                  disabled={sentApplicationsIds.some(
+                    (id) => String(id) === String(application?._id)
+                  )}
                   onClick={() => jobAppliedHandler(application)}
                   className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-200 bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                 >
-                  {buttonLoadingId === String(application?._id) ? (
-                    <Loader width={5} height={5} />
-                  ) : sentApplicationsIds.some(
+                  {sentApplicationsIds.some(
                       (id) => String(id) === String(application?._id)
                     ) ? (
                     "Applied"

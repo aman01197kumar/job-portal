@@ -45,7 +45,9 @@ export const getApplicantResume = (token, applicationId) =>
   request(
     token,
     "get",
-    `${applicationsPath}/${encodeURIComponent(applicationId)}/resume`
+    `${applicationsPath}/${encodeURIComponent(applicationId)}/resume`,
+    undefined,
+    { responseType: "blob" }
   );
 
 export const updateJobApplicationStatus = (token, applicationId, status) =>
@@ -139,16 +141,17 @@ export const markMessageDelivered = (token, messageId) =>
 export const getUnreadMessageCount = (token) =>
   request(token, "get", `${messagesPath}/unread-count`);
 
-export const applyToJob = async (token, job) => {
-  const response = await request(token, "post", "/job-applications", {
-    jobId: job?._id,
-    organisation_name: job?.organisation_name,
-    job_profile: job?.job_profile,
-    ctc: job?.ctc,
-    description: job?.job_description ?? job?.description,
-    job_location: job?.job_location,
-    job_type: job?.job_type,
-  });
+export const applyToJob = async (token, job, applicationDetails) => {
+  const formData = new FormData();
+  formData.append("jobId", job?._id || "");
+  formData.append("resume", applicationDetails.resume);
+  formData.append("skills", applicationDetails.skills);
+  formData.append("aboutApplicant", applicationDetails.aboutApplicant);
+  formData.append("experienceLevel", applicationDetails.experienceLevel);
+  formData.append("currentRole", applicationDetails.currentRole);
+  formData.append("coverLetter", applicationDetails.coverLetter);
+
+  const response = await request(token, "post", "/job-applications", formData);
 
   if (response.data?.success === false) {
     throw new Error(response.data.message || "Could not submit your application.");

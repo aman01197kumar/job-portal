@@ -697,15 +697,19 @@ export const updateUserProfile = async (req, res) => {
   try {
     const { userId } = req.params;
 
-    // ✅ Validate userId
     if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid or missing userId. Please login again.",
       });
     }
+    if (String(req.user?.userid) !== String(userId)) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only update your own profile.",
+      });
+    }
 
-    // ✅ Fetch main user (for name & email)
     const findUser = await User.findById(userId).select("-password").lean();
 
     if (!findUser) {
@@ -727,19 +731,37 @@ export const updateUserProfile = async (req, res) => {
       availabilityStatus,
     } = req.body;
 
-    // ✅ Optional files
-    const profile_img = req.files?.image?.[0]?.path;
-    const resume = req.files?.resume?.[0]?.path;
+    let parsedTechStack = [];
+    try {
+      parsedTechStack = JSON.parse(techStack || "[]");
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: "Tech stack data is invalid.",
+      });
+    }
+    if (
+      !Array.isArray(parsedTechStack) ||
+      parsedTechStack.some((item) => typeof item !== "string")
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Tech stack data is invalid.",
+      });
+    }
 
-    // ✅ Upsert user profile
+    const profile_img = getUploadedFilePath(req.files?.image?.[0]);
+    const resume = getUploadedFilePath(req.files?.resume?.[0]);
+    const removeProfileImage = req.body.removeProfileImage === "true";
+
     const updatedProfile = await UserProfile.findOneAndUpdate(
-      { userId }, // ✅ keep linked by userId
+      { userId },
       {
         $set: {
-          userId, // maintain relationship
-          username: findUser.full_name, // ✅ from User model
-          email: findUser.email, // ✅ from User model
-          techStack: techStack ? techStack : null,
+          userId,
+          username: findUser.full_name,
+          email: findUser.email,
+          techStack: parsedTechStack,
           bio: bio ? bio : null,
           location: location ? location : null,
           website: website ? website : null,
@@ -750,14 +772,16 @@ export const updateUserProfile = async (req, res) => {
           yearsOfExperience: yearsOfExperience ? yearsOfExperience : null,
           availabilityStatus: availabilityStatus ? availabilityStatus : null,
           ...(resume && { resume }),
-          ...(profile_img && { profile_img }),
+          ...(removeProfileImage
+            ? { profile_img: "" }
+            : profile_img
+              ? { profile_img }
+              : {}),
         },
       },
-      { new: true, upsert: true, returnDocument: "after" } // create if doesn't exist
+      { new: true, upsert: true, returnDocument: "after" }
     );
 
-
-    await updatedProfile.save();
     return res.status(200).json({
       success: true,
       message: "User Data updated successfully!",

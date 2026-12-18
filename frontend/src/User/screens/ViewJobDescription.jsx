@@ -1,15 +1,9 @@
-import { useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { useParams } from "react-router-dom";
-import toast, { Toaster } from "react-hot-toast";
-import { applyToJob, notifyUnreadCountsChanged } from "../../services/api";
-import { setSentApplicationsIds } from "../../redux/sentApplications";
+import { useSelector } from "react-redux";
+import { useNavigate, useParams } from "react-router-dom";
 
-const ViewJobDescription = ({ token }) => {
+const ViewJobDescription = () => {
   const { id } = useParams();
-  const [submitting, setSubmitting] = useState(false);
-  const dispatch = useDispatch();
-  const activeToken = token || localStorage.getItem("token");
+  const navigate = useNavigate();
 
   const jobFromStore = useSelector(
     (state) => state?.jobDescription?.selectedJob
@@ -66,49 +60,24 @@ const ViewJobDescription = ({ token }) => {
       <div className="mt-6">
         <button
           type="button"
-          onClick={async () => {
-            if (!activeToken) {
-              toast.error("Please sign in to apply for this job.");
-              return;
-            }
+          onClick={() => {
             if (!jobFromStore?._id) {
-              toast.error("This job is missing its ID. Please return to the job list and try again.");
               return;
             }
-            setSubmitting(true);
-            try {
-              const response = await applyToJob(activeToken, jobFromStore);
-              dispatch(
-                setSentApplicationsIds([
-                  ...(sentApplicationsIds || []).map(String),
-                  String(jobFromStore._id),
-                ])
-              );
-              notifyUnreadCountsChanged();
-              toast.success(
-                response.data?.message || "Application submitted successfully."
-              );
-            } catch (error) {
-              toast.error(
-                error.response?.data?.message ||
-                  error.message ||
-                  "Could not submit your application. Please try again."
-              );
-            } finally {
-              setSubmitting(false);
-            }
+            navigate(`/job-details/${jobFromStore._id}/apply`, {
+              state: { job: jobFromStore },
+            });
           }}
           className={`w-full py-2 px-4 rounded text-white font-semibold transition-colors ${
             isApplied
               ? "bg-gray-400 cursor-not-allowed"
               : "bg-blue-600 hover:bg-blue-700"
           }`}
-          disabled={isApplied || submitting}
+          disabled={isApplied}
         >
-          {isApplied ? "Applied" : submitting ? "Submitting…" : "Apply Now"}
+          {isApplied ? "Applied" : "Apply Now"}
         </button>
       </div>
-      <Toaster />
     </div>
   );
 };

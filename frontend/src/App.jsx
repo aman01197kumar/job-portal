@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import DashboardAccess from "./dashboards/DashboardAccess";
 import JobPosting from "./Employer/screens/JobPosting";
 import ViewJobDescription from "./User/screens/ViewJobDescription";
+import JobApplicationForm from "./User/screens/JobApplicationForm";
 import JobPosted from "./Employer/screens/JobPosted";
 import AboutEmployer from "./Employer/screens/AboutEmployer";
 import JobApplicants from "./Employer/screens/JobApplicants";
@@ -88,6 +89,10 @@ const App = () => {
           <Route element={<JobSeekerProtectedRoute />}>
             <Route path="/application-sent" element={<ApplicationSent />} />
             <Route path="/job-details/:id" element={<ViewJobDescription token={token} />} />
+            <Route
+              path="/job-details/:id/apply"
+              element={<JobApplicationForm token={token} />}
+            />
           </Route>
 
         </Route>

@@ -35,6 +35,30 @@ const appliedJobsSchema = mongoose.Schema({
         type: String,
 
     },
+    resume: {
+        type: String,
+        default: "",
+    },
+    skills: {
+        type: [String],
+        default: [],
+    },
+    aboutApplicant: {
+        type: String,
+        default: "",
+    },
+    experienceLevel: {
+        type: String,
+        default: "",
+    },
+    currentRole: {
+        type: String,
+        default: "",
+    },
+    coverLetter: {
+        type: String,
+        default: "",
+    },
     appliedOn: {
         type: Date,
         default: Date.now

@@ -35,6 +35,33 @@ const handleSignupFiles = (req, res, next) => {
   });
 };
 
+const profileFileFields = upload.fields([
+  { name: "image", maxCount: 1 },
+  { name: "resume", maxCount: 1 },
+]);
+
+const handleProfileFiles = (req, res, next) => {
+  profileFileFields(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    return next();
+  });
+};
+
+const ensureOwnProfile = (req, res, next) => {
+  if (String(req.user?.userid) !== String(req.params.userId)) {
+    return res.status(403).json({
+      success: false,
+      message: "You can only update your own profile.",
+    });
+  }
+  return next();
+};
+
 user_router.post(
   "/send-employer-email-verification",
   sendEmployerEmailVerification
@@ -59,7 +86,9 @@ user_router.use(auth)
 
 user_router.get('/dashboard',getUserDashboard)
 user_router.get('/get-user-details', getUserProfile)
-user_router.put('/update-user-profile/:userId', upload.fields([
-  { name: "image", maxCount: 1 },
-  { name: "resume", maxCount: 1 },
-]), updateUserProfile)
+user_router.put(
+  "/update-user-profile/:userId",
+  ensureOwnProfile,
+  handleProfileFiles,
+  updateUserProfile
+);

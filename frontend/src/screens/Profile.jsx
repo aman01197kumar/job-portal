@@ -22,6 +22,7 @@ import { useDispatch } from "react-redux";
 import { addProfileImage, addUsername } from "../redux/userInfo";
 import Loader from "../utilities/components/Loader";
 import { firstCharacters } from "../utilities/custom_modules/firstCharacter";
+import { Toaster } from "react-hot-toast";
 
 export const ProfilePage = ({ token, userId }) => {
   const [user, setUser] = useState(null);
@@ -80,6 +81,14 @@ export const ProfilePage = ({ token, userId }) => {
     setProfileImageFailed(false);
   }, [user?.profile_img]);
 
+  const handleProfileSaved = (updatedProfile) => {
+    setUser(updatedProfile);
+    dispatch(addProfileImage(updatedProfile.profile_img || ""));
+    if (updatedProfile.username) dispatch(addUsername(updatedProfile.username));
+    setProfileError("");
+    setIsEditModalOpen(false);
+  };
+
   const getAvailabilityColor = (status) => {
     switch (status) {
       case "available":
@@ -115,6 +124,7 @@ export const ProfilePage = ({ token, userId }) => {
 
   return (
     <>
+      <Toaster />
       {loading ? (
         <div className="min-h-screen flex items-center justify-center">
           <Loader width={10} height={10} />
@@ -366,7 +376,9 @@ export const ProfilePage = ({ token, userId }) => {
               user={user}
               isOpen={isEditModalOpen}
               onClose={() => setIsEditModalOpen(false)}
-              userId={userId}
+              onSaved={handleProfileSaved}
+              token={token}
+              userId={user?.userId || userId}
             />
           </div>
         </>

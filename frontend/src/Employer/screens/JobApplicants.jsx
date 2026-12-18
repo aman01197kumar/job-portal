@@ -176,7 +176,6 @@ const EmployerApplicantsOverview = ({ token }) => {
 const JobApplicantsForJob = ({ token, jobId }) => {
   const navigate = useNavigate();
   const activeToken = token || localStorage.getItem("token");
-  const baseUrl = import.meta.env.VITE_BASE_URL || window.location.origin;
   const [job, setJob] = useState(null);
   const [applications, setApplications] = useState([]);
   const [selectedApplicationId, setSelectedApplicationId] = useState("");
@@ -243,10 +242,7 @@ const JobApplicantsForJob = ({ token, jobId }) => {
     setError("");
     try {
       const response = await getApplicantResume(activeToken, application._id);
-      const path = response.data.data.resumeUrl;
-      const url = /^https?:\/\//i.test(path)
-        ? path
-        : new URL(path.replace(/^\/+/, ""), `${baseUrl.replace(/\/+$/, "")}/`).href;
+      const url = URL.createObjectURL(response.data);
       setResumeUrls((current) => ({ ...current, [application._id]: url }));
       if (resumeWindow) {
         resumeWindow.location.href = url;
@@ -255,8 +251,17 @@ const JobApplicantsForJob = ({ token, jobId }) => {
       }
     } catch (requestError) {
       resumeWindow?.close();
+      let responseMessage = requestError.response?.data?.message;
+      if (requestError.response?.data instanceof Blob) {
+        try {
+          const payload = JSON.parse(await requestError.response.data.text());
+          responseMessage = payload.message;
+        } catch {
+          responseMessage = "";
+        }
+      }
       setError(
-        requestError.response?.data?.message || "Could not open this resume."
+        responseMessage || "Could not open this resume."
       );
     } finally {
       setBusyId("");
@@ -408,6 +413,45 @@ const JobApplicantsForJob = ({ token, jobId }) => {
                               <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-600">
                                 {candidate.bio}
                               </p>
+                            )}
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-white p-4 sm:col-span-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                              Submitted application
+                            </p>
+                            <p className="mt-2 text-sm text-slate-800">
+                              <span className="font-medium">Experience:</span>{" "}
+                              {application.experienceLevel || "Not provided"}
+                            </p>
+                            <p className="mt-1 text-sm text-slate-800">
+                              <span className="font-medium">Current or recent role:</span>{" "}
+                              {application.currentRole || "Not provided"}
+                            </p>
+                            <p className="mt-1 text-sm text-slate-800">
+                              <span className="font-medium">Skills:</span>{" "}
+                              {application.skills?.length
+                                ? application.skills.join(", ")
+                                : "Not provided"}
+                            </p>
+                            {application.aboutApplicant && (
+                              <div className="mt-3">
+                                <p className="text-sm font-medium text-slate-800">
+                                  About the applicant
+                                </p>
+                                <p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">
+                                  {application.aboutApplicant}
+                                </p>
+                              </div>
+                            )}
+                            {application.coverLetter && (
+                              <div className="mt-3">
+                                <p className="text-sm font-medium text-slate-800">
+                                  Cover letter
+                                </p>
+                                <p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">
+                                  {application.coverLetter}
+                                </p>
+                              </div>
                             )}
                           </div>
                           <div className="flex flex-col items-start gap-3">
